@@ -108,7 +108,10 @@ def handle(cid,text,operator=False):
         c["updated"]=time.time()
         action,payload=extract(text,c["reason"],c["pending"],c["city"])
         if action=="opt-out":
-            c["status"]="OPTED_OUT"; c["pending"]=None; save(c)
+            c["status"]="OPTED_OUT"; c["pending"]=None
+            for op in c["operations"]:
+                if op["action"]!="opt-out" and op["status"]=="pending": op["status"]="cancelled_unverified"
+            save(c)
             execute(c,"opt-out",{})
             return reply(c,say(lang,"opt-out"))
         if c["status"] in ("RESOLVED","CLOSED","PENDING_WRITE") or (c["status"]=="HUMAN" and not operator):
@@ -118,6 +121,8 @@ def handle(cid,text,operator=False):
             c["status"]="CLOSED"; c["pending"]=None
             return reply(c,say(lang,"close"))
         if action in ("no_promise","redirect","ask_slot","ask_address"):
+            if re.match(r"^(no\b|nahi\b|नहीं|இல்லை)",text.strip(),re.I):
+                c["pending"]=None;c["status"]="CONTACTED"
             return reply(c,say(lang,action))
         if action=="confirm":
             p=c["pending"]
@@ -162,7 +167,7 @@ def sweep():
                     elif c["reminded"] and now-c["updated"]>=int(os.getenv("ESCALATE_SECONDS","1800")):
                         c["status"]="HUMAN";audit(c,"escalated_no_reply");save(c)
                 elif c["status"] in ("PENDING_WRITE","OPTED_OUT"):
-                    op=next((o for o in c["operations"] if o["status"]=="pending"),None)
+                    op=next((o for o in c["operations"] if o["status"]=="pending" and (c["status"]!="OPTED_OUT" or o["action"]=="opt-out")),None)
                     if op:
                         if execute(c,op["action"],op["payload"]) and op["action"]!="opt-out": reply(c,say(c["lang"],"done"))
 def poll():
@@ -203,11 +208,11 @@ def health(): return {"status":"ok","persistent_encryption":bool(KEY)}
 def eval_start(data:Start):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",data.awb): raise HTTPException(400,"Invalid AWB")
     t=with_tms(data.tms_api_key)
-    try: event=t.ndr(data.awb)
+    try: event=t.ndr(data.awb); shipment=t.shipment(data.awb) if event else None
     except TMSFailure: raise HTTPException(502,"TMS unavailable")
     finally: t.close()
     if not event: raise HTTPException(404,"NDR not found")
-    c=start(event,data.tms_api_key)
+    c=start(event,data.tms_api_key,shipment)
     return {"conversation_id":c["id"],"messages":[{"text":m["text"]} for m in c["messages"] if m["sender"]=="agent"] if c["status"]!="OPTED_OUT" else []}
 @app.post("/api/eval/conversations/{cid}/messages",dependencies=[Depends(eval_enabled)])
 def eval_message(cid:str,data:Text): return handle(cid,data.text[:4000])

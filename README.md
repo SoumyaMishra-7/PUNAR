@@ -26,3 +26,8 @@ See [discovery](docs/discovery.md) for data-derived findings. Original pilot pac
 
 ## Current limitations
 First pilot implementation uses a deterministic multilingual rules engine, not an LLM, and will need broader natural-language coverage before production. Unit tests and offline intent eval are distinct from live TMS end-to-end verification. No voice or production messaging channel; web chat is the pilot channel. Ops can take over and reply; manual TMS action UI, per-brand configuration, actual delivery rescue metric and cost tracking remain future work. Rescue rate stays null rather than confusing reschedules with successful deliveries. Single-process architecture is not production-scale; persistent encrypted storage, access control, delivery channel verification and database coordination need deployment hardening.
+
+## Verification recorded during development
+- 7 local unit tests passed (including simulated lost write response and stable idempotency key).
+- 300/300 supplied conversation intents matched offline, and 55/55 supplied address outcomes matched extracted line1, landmark and pincode. These checks do not test all state-machine or hidden scenarios.
+- A fresh development sandbox NDR was processed through both evaluator routes; a confirmed reattempt was read back from the TMS as REATTEMPT_SCHEDULED with the expected date and slot.
