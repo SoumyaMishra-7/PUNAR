@@ -110,6 +110,11 @@ def start(event,key,shipment=None):
         save(c)
         return c
 
+def success_text(lang, action):
+    if action=="payment-mode":
+        return {"en":"The carrier has requested prepaid payment and sent the payment link. Payment is still pending.","hinglish":"Carrier ne prepaid payment link bhej diya hai. Payment abhi pending hai.","hi":"कैरियर ने ऑनलाइन भुगतान लिंक भेज दिया है। भुगतान अभी बाकी है।","ta":"விநியோக நிறுவனம் ஆன்லைன் கட்டண இணைப்பை அனுப்பியுள்ளது. கட்டணம் இன்னும் நிலுவையில் உள்ளது."}[lang]
+    return say(lang,"done")
+
 def execute(c,action,payload):
     # Persist before sending, including exact payload and a stable key across retries/restarts.
     op=next((o for o in c["operations"] if o["action"]==action and o["payload"]==payload and o["status"] in ("pending","success")),None)
@@ -186,7 +191,7 @@ def handle(cid,text,operator=False):
             ok=execute(c,p["action"],p["payload"])
             if not ok and c["status"]=="HUMAN":
                 return reply(c,{"en":"The carrier rejected this request. Our operations team will review it.","hinglish":"Carrier ne request accept nahi ki. Ops team review karegi.","hi":"कैरियर ने अनुरोध स्वीकार नहीं किया। हमारी टीम इसकी जाँच करेगी।","ta":"விநியோக நிறுவனம் கோரிக்கையை ஏற்கவில்லை. எங்கள் குழு சரிபார்க்கும்."}[lang])
-            return reply(c,say(lang,"done" if ok else "pending"))
+            return reply(c,success_text(lang,p["action"]) if ok else say(lang,"pending"))
         if action=="reattempt":
             c["pending"]={"action":action,"payload":payload}
             try:
@@ -234,7 +239,7 @@ def sweep_once():
                 elif c["status"] in ("PENDING_WRITE","OPTED_OUT"):
                     op=next((o for o in c["operations"] if o["status"]=="pending" and (c["status"]!="OPTED_OUT" or o["action"]=="opt-out")),None)
                     if op:
-                        if execute(c,op["action"],op["payload"]) and op["action"]!="opt-out": reply(c,say(c["lang"],"done"))
+                        if execute(c,op["action"],op["payload"]) and op["action"]!="opt-out": reply(c,success_text(c["lang"],op["action"]))
 def sweep():
     while not stop.wait(10):
         try:sweep_once()

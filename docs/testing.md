@@ -9,3 +9,8 @@ Run python -m unittest discover -s tests -v. 26 tests passed during development.
 python -m scripts.evaluate /path/to/sample_conversations.jsonl: 300/300 intent labels matched. This is extraction-only, not 100% real customer outcomes or hidden evaluator success. The supplied examples guided implementation; they are not a holdout.
 ## Remaining verification
 Live model provider calls require a valid provider key and model ID. Live deployment and Postgres smoke test still required. Test the live evaluator paths for address changes, prepaid, refusal, STOP, invalid pincode and forced response loss; measure latency and successful delivery separately from action resolution.
+
+## Phase 2 live TMS checks
+Fresh development sandbox shipments: address correction read back expected pincode; refusal read back RTO_CONFIRMED; STOP read back opted_out=true. Prepaid write read back PREPAID_PENDING and PAYMENT_LINK_SENT (not paid); agent now explicitly communicates payment pending. Earlier phase verified reattempt.
+
+Full state-machine replay with mock TMS: python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl — 300/300 exact expected actions/fields/behaviours on provided examples, not independent or hidden test accuracy.

@@ -42,3 +42,5 @@ The default database remains SQLite for local development; set DATABASE_URL for 
 
 ## Current testing
 26 automated local tests pass (mocked provider, simulated TMS failures, state/reconciliation, privacy and concurrency); 300/300 offline sample intent labels match. The original sandbox reattempt was verified in the previous phase. See docs/testing.md. The PostgreSQL implementation requires a live database smoke test at deployment.
+
+Full state-machine replay: python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl. All 300 supplied scenarios matched expected action, fields or behavior against simulated carrier, with a fixed Monday evaluation date. Live TMS address, RTO, opt-out and prepaid initiation were verified; prepaid is PREPAID_PENDING / PAYMENT_LINK_SENT, not completed payment.
