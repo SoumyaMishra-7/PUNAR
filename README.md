@@ -1,46 +1,179 @@
-# PUNAR
-Delivery recovery for the Dellivery NDR pilot.
+# PUNAR — Delivery recovery, without duplicate actions
 
-## Run locally
-Requires Python 3.11+. Install and start:
+**A multilingual, privacy-aware NDR recovery pilot for Dellivery.**
+
+PUNAR turns failed cash-on-delivery attempts into customer conversations, validates explicit customer decisions, and writes the outcome back to the existing carrier TMS. Operations can monitor cases, take over a conversation, and verify actual delivery status.
+
+[Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-persistence-4169E1?logo=postgresql&logoColor=white)
+![CI](https://github.com/SoumyaMishra-7/PUNAR/actions/workflows/ci.yml/badge.svg)
+
+## Problem and objective
+
+Dellivery ships for 2,000 D2C brands. About 18% of COD orders fail on the first attempt. The supplied client brief estimates ₹150–200 per resulting return-to-origin (RTO). A manual NDR desk reaches approximately 35% of customers. The pilot aims to make outreach faster and reduce unnecessary returns — not to replace the transport system or guarantee delivery.
+
+The supplied 2,000 events contain 757 unreachable, 462 address issues, 270 future delivery requests, 266 refusals and 245 COD-not-ready cases. These are pilot inputs, not measured outcomes.
+
+## What works
+
+| Capability | Implementation |
+| --- | --- |
+| Ingestion | Paginated NDR polling, per-tenant deduplication |
+| Recovery agent | English, Hinglish, native Hindi and Tamil; guarded optional Gemini/OpenAI interpretation |
+| Customer actions | Reattempt, address + landmark and pincode validation, prepaid initiation, refusal/RTO, STOP |
+| Safe writes | Stable persisted idempotency key, retries, rate limiting, confirmation, failure recovery |
+| Customer channel | Responsive, WhatsApp-style web chat with explicit opt-out; capability URL |
+| Operations | Live refresh, search/filter/pagination, chat timeline, takeover, human reply, resume, carrier-status check, create sandbox NDR |
+| Policy | Brand-specific allowed actions, languages and greeting tone |
+| Metrics | Contacted, resolved, pending writes, escalation, median/average resolution, verified delivery proxy; optional tracked model cost |
+| Evaluation | Exact evaluator routes; offline intent and complete conversation replay; automated tests |
+| Optional bonus | Pincode serviceability; native Hindi/Tamil; opt-in outbound Twilio **test** call to a verified number |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    TMS["Dellivery TMS"] -->|Poll NDR pages| Client["Rate-limited TMS client"]
+    Client --> Orch["Conversation orchestrator"]
+    Customer["Customer web chat"] <-->|Messages| Orch
+    Orch --> Rules["Policy / state machine"]
+    Rules -->|Privacy-filtered terms| LLM["Optional LLM"]
+    LLM -->|Validated structured intent| Rules
+    Rules -->|Explicit confirmed action| Write["Persist operation ID"]
+    Write -->|Idempotent write / retry| Client
+    Client -->|Carrier update| TMS
+    Orch <--> DB[("Encrypted state / PostgreSQL")]
+    Write <--> DB
+    DB <--> Ops["Operations console"]
+    Orch -->|No reply + consent| Voice["Optional test voice call"]
+```
+
+**Key design choice:** LLMs may interpret ambiguous requests; the deterministic policy owns confirmation, allowed actions, safety and execution. No raw customer messages, addresses, phone numbers or keys are sent to the LLM. Only a constrained vocabulary projection is transmitted. Customer data and TMS keys are encrypted at rest with a deployment-owned key.
+
+## Reliability: response lost after a successful carrier write
+
+1. Validate the customer-confirmed action, then persist the exact payload and a UUID operation ID.
+2. Send the request with that UUID as `Idempotency-Key`.
+3. On timeout, 429 or transient server error, retry with the **same key** and exponential backoff.
+4. If the retry budget is exhausted, keep the operation pending for reconciliation, not resolved.
+5. Confirm to the customer only after the carrier acknowledges success. Permanent rejects go to operations.
+6. STOP prevents further outreach and cancels local retries that were not verified; it cannot undo a carrier write that already succeeded.
+
+The pilot intentionally runs one application process. Multiple replicas would require distributed locking/rate limiting and a durable job queue.
+
+## Quick start (local)
+
+Prerequisites: Python 3.11+; a dedicated sandbox tenant key for real carrier interactions.
+
 ```bash
+git clone https://github.com/SoumyaMishra-7/PUNAR.git
+cd PUNAR
 python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 export DATA_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-export OPS_TOKEN=replace-with-a-strong-random-token
-export TMS_API_KEY=your-sandbox-key
+export OPS_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
 export EVAL_ENABLED=true
-uvicorn punar.main:app --host 0.0.0.0 --port 8000
+# Set TMS_API_KEY securely using your sandbox key.
+uvicorn punar.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
-Keep DATA_KEY stable across restarts; without it encryption is ephemeral and existing cases cannot be decrypted. Keep keys in deployment secrets, never Git. Configure persistent storage for PUNAR_DB; run one process/worker, as current limiter and locks are process-local. Disable eval outside judging environments. The console is at / and customer chat uses a high-entropy conversation link. HTTPS is required when deployed.
 
-## Capabilities
-- Poll actual paginated NDR feed (even without webhook); retry transient failures with bounded exponential backoff and per-key rolling limit; persist stable idempotency keys for writes.
-- Hybrid multilingual conversation policy (deterministic guardrails + optional privacy-filtered LLM) with native Hindi/Tamil, structured confirmation, pincode serviceability, STOP, single reminder and ops handoff.
-- Encrypted SQLite conversation state, append-only timeline, human takeover & chat, protected operations list and metrics.
-- Exact evaluator hooks: POST /api/eval/conversations and POST /api/eval/conversations/{id}/messages; enable with EVAL_ENABLED=true.
-- Unit tests: python -m unittest discover -s tests
-- Offline extraction evaluation: python -m scripts.evaluate /path/to/sample_conversations.jsonl
+Windows PowerShell: activate with `.venv\Scripts\Activate.ps1`; set environment variables with `$env:NAME = "value"`. Save the generated DATA_KEY securely so you do not lose access to encrypted conversations after a restart. Use `.env.example` as a variable reference; this app reads process environment variables, not .env automatically.
 
-See [discovery](docs/discovery.md) for data-derived findings. Original pilot pack is not committed (contains customer-like PII). 
+Open <http://localhost:8000/> for the console and enter OPS_TOKEN. Create a sandbox case or select an ingested shipment and open its chat link. API documentation: <http://localhost:8000/docs>. Health: <http://localhost:8000/health>.
 
-## Current limitations
-The hybrid agent uses deterministic rules for known intents and delegates ambiguous non-address requests to a configured LLM. Without a provider key it falls back to rules. The real provider has not yet been exercised; privacy-filtered model interpretation is less flexible than full raw-text reasoning. Unit tests and offline intent eval are distinct from live TMS end-to-end verification. No voice or production messaging channel; web chat is the pilot channel. Ops can take over and reply; manual TMS action UI, per-brand configuration, actual delivery rescue metric and cost tracking remain future work. Rescue rate stays null rather than confusing reschedules with successful deliveries. Single-process architecture is not production-scale; persistent encrypted storage, access control, delivery channel verification and database coordination need deployment hardening.
+### Environment variables
 
-## Verification recorded during development
-- 7 initial local unit tests passed (including simulated lost write response and stable idempotency key).
-- 300/300 supplied conversation intents matched offline, and 55/55 supplied address outcomes matched extracted line1, landmark and pincode. These checks do not test all state-machine or hidden scenarios.
-- A fresh development sandbox NDR was processed through both evaluator routes; a confirmed reattempt was read back from the TMS as REATTEMPT_SCHEDULED with the expected date and slot.
+| Variable | Purpose |
+| --- | --- |
+| `TMS_API_KEY` | Dedicated sandbox tenant; enables polling and operator sandbox case creation |
+| `OPS_TOKEN` | Protects operations endpoints; never expose publicly |
+| `DATA_KEY` | Stable encryption key; required for durable state |
+| `DATABASE_URL` | PostgreSQL connection; otherwise use local SQLite |
+| `EVAL_ENABLED` | Enable exact assessment endpoints; disable outside assessment |
+| `LLM_PROVIDER` / `LLM_MODEL` | Optional provider (gemini/openai) and available model ID |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | Matching provider credential; absent → deterministic fallback |
+| `BRAND_POLICIES_JSON` | Optional brand policies; example in .env.example |
+| `LLM_INPUT_INR_PER_MILLION` / `LLM_OUTPUT_INR_PER_MILLION` | Optional configured model pricing; unknown cost stays unavailable |
+| `REMINDER_SECONDS` / `ESCALATE_SECONDS` | One reminder, then no-reply handoff; default 1800 each |
+| `VOICE_ENABLED` and Twilio variables | Optional consented verified **test** phone only; off by default |
 
-## Hybrid LLM (optional)
-Set LLM_PROVIDER=openai or gemini, LLM_MODEL to an available compatible model ID, and OPENAI_API_KEY or GEMINI_API_KEY respectively; use the provider's secret storage. Raw chat, addresses, phone numbers, IDs and API keys never enter the LLM prompt: only a fixed delivery-vocabulary projection and reason/language enum are sent. The model output is schema-validated and cannot approve or execute writes. Deterministic policy validates slot/date/pincode and requires explicit confirmation. Timeout, malformed response, absent key, or unsafe model suggestion falls back to the local policy.
+Never commit credentials, raw pilot data, or a real customer dataset.
 
-## Free pilot deployment
-The checked-in render.yaml provisions a free Python web service and a free Postgres database in Singapore. Postgres retains encrypted conversation data across web service restarts; free Render Postgres expires after 30 days. The web service can sleep on idle and background reminders/polling will pause, so this is not a production SLA deployment. Configure TMS_API_KEY in the Dashboard only for a dedicated sandbox tenant, and add the chosen LLM provider credentials there if available. DATA_KEY and OPS_TOKEN are generated by Render. EVAL_ENABLED is true for judges; disable after evaluation.
+## Assessment API contract
 
-The default database remains SQLite for local development; set DATABASE_URL for Postgres. Run one worker. Review public eval exposure and limit access in production.
+Start from the TMS by AWB (key supplied by the evaluator):
 
-## Current testing
-26 automated local tests pass (mocked provider, simulated TMS failures, state/reconciliation, privacy and concurrency); 300/300 offline sample intent labels match. The original sandbox reattempt was verified in the previous phase. See docs/testing.md. The PostgreSQL implementation requires a live database smoke test at deployment.
+```http
+POST /api/eval/conversations
+Content-Type: application/json
 
-Full state-machine replay: python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl. All 300 supplied scenarios matched expected action, fields or behavior against simulated carrier, with a fixed Monday evaluation date. Live TMS address, RTO, opt-out and prepaid initiation were verified; prepaid is PREPAID_PENDING / PAYMENT_LINK_SENT, not completed payment.
+{"awb":"SANDBOX_AWB","tms_api_key":"SANDBOX_KEY"}
+```
+
+```json
+{"conversation_id":"UUID","messages":[{"text":"We missed your delivery. Which day and slot works for you?"}]}
+```
+
+```http
+POST /api/eval/conversations/{conversation_id}/messages
+Content-Type: application/json
+
+{"text":"Tomorrow evening please"}
+```
+
+The response is always a messages array when successful. The next explicit confirmation completes the carrier write synchronously when available, or returns an honest pending/reconciliation response. A prepaid initiation returns **PREPAID_PENDING**, not paid. The evaluator routes require EVAL_ENABLED=true.
+
+## Testing and evidence
+
+```bash
+python -m unittest discover -s tests -v
+python -m scripts.evaluate /path/to/sample_conversations.jsonl
+python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl
+# Real sandbox only: creates five fresh NDRs and makes carrier writes.
+python -m scripts.smoke_tms
+```
+
+| Check | Recorded development result |
+| --- | --- |
+| Automated tests | 39 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
+| Supplied intent labels | 300/300 matches |
+| Supplied state-machine replay | 300/300 against simulated TMS, fixed Monday date |
+| Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
+
+The supplied examples informed implementation — they are not independent test data, and these results are not a hidden-test score or a production success rate. See [testing notes](docs/testing.md) for evidence and limitations.
+
+## Deploy
+
+[Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates encryption and operations secrets. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
+
+## Repository map
+
+```text
+punar/
+  main.py      API, persistence, conversation orchestration, workers
+  agent.py     Local multilingual extraction and response templates
+  llm.py       Privacy-filtered provider adapter and schema validation
+  tms.py       Rate-limited carrier client, retries and idempotent writes
+  policy.py    Per-brand policy configuration
+  metrics.py   Outcome and cost metrics
+  voice.py     Optional consented sandbox voice fallback
+  index.html   Operations console
+  chat.html    Customer web chat
+scripts/       Offline evaluation and opt-in live sandbox smoke test
+tests/         Unit, HTTP contract, failure, privacy and database tests
+docs/          Discovery, architecture, test evidence and demo runbook
+render.yaml    Reproducible free-tier deployment blueprint
+```
+
+## Scope and limitations
+
+- Model provider, managed Postgres and optional voice require live configuration/verification. The web chat is the pilot channel, not an actual WhatsApp integration.
+- Shipment recovery is a carrier-confirmed action, not proof of successful delivery. Verified rescue uses observed delivered status among recovery candidates, not causal RTO reduction. Cost metric includes only configured/model-tracked costs.
+- Deployment uses a single worker and a privileged pilot ops token; production needs full identity, tenant RBAC, consent management, retention controls, durable queues, distributed rate limits, and monitored SLOs. No refunds, discounts, real payment handling or unconsented outbound calls.
+- A customer chat URL is a high-entropy capability. Treat it as confidential; a production implementation should verify recipient identity.
+
+Built for a five-day forward-deployed engineering placement: discovery → integration → customer resolution → reliable carrier write-back → operations feedback.

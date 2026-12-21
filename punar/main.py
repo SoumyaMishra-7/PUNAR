@@ -1,31 +1,61 @@
-import os, re, json, uuid, hashlib, sqlite3, threading, time, base64
+import os, re, json, uuid, hashlib, sqlite3, threading, time, base64, logging
 from datetime import date
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
-from .tms import TMS, TMSFailure, TMSRejected
+from pydantic import BaseModel, Field
+from typing import Literal
+from .policy import brand_policy
+from .metrics import calculate, recovery_candidate
+from . import voice
+from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
 from .agent import extract, language, opening, say, today
-from .llm import enrich, enabled as llm_enabled
+from .llm import enrich, take_usage, enabled as llm_enabled
 
-DB=os.getenv("PUNAR_DB","punar.db")
-DATABASE_URL=os.getenv("DATABASE_URL","")
-PG_POOL=None
-KEY=os.getenv("DATA_KEY")
+DB = os.getenv("PUNAR_DB", "punar.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+PG_POOL = None
+logger = logging.getLogger("punar")
+worker_state = {"poll": "not_started", "sweep": "not_started"}
+KEY = os.getenv("DATA_KEY")
+
+
 def cipher_key():
-    if not KEY:return Fernet.generate_key()
+    if not KEY:
+        return Fernet.generate_key()
     try:
-        Fernet(KEY.encode());return KEY.encode()
-    except ValueError:return base64.urlsafe_b64encode(hashlib.sha256(KEY.encode()).digest())
-cipher=Fernet(cipher_key())
-lock=threading.RLock()
-stop=threading.Event()
+        Fernet(KEY.encode())
+        return KEY.encode()
+    except ValueError:
+        return base64.urlsafe_b64encode(hashlib.sha256(KEY.encode()).digest())
+
+
+cipher = Fernet(cipher_key())
+lock = threading.RLock()
+case_locks = [threading.RLock() for _ in range(127)]
+
+
+def case_lock(case):
+    identity = case.get("customer_fingerprint") or case["id"]
+    return case_locks[
+        int(hashlib.sha256(identity.encode()).hexdigest(), 16) % len(case_locks)
+    ]
+
+
+stop = threading.Event()
+
 
 class PgAdapter:
-    def __init__(self,conn):self.conn=conn
-    def execute(self,sql,args=()):return self.conn.execute(sql.replace("?","%s").replace(" BLOB "," BYTEA "),args)
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, args=()):
+        return self.conn.execute(
+            sql.replace("?", "%s").replace(" BLOB ", " BYTEA "), args
+        )
+
 
 @contextmanager
 def db():
@@ -33,293 +63,819 @@ def db():
         global PG_POOL
         if PG_POOL is None:
             from psycopg_pool import ConnectionPool
-            PG_POOL=ConnectionPool(DATABASE_URL,min_size=1,max_size=5,kwargs={"connect_timeout":5},open=True)
-        with PG_POOL.connection() as con:
+
+            PG_POOL = ConnectionPool(
+                DATABASE_URL,
+                min_size=1,
+                max_size=5,
+                kwargs={"connect_timeout": 5},
+                open=True,
+            )
+        with PG_POOL.connection(timeout=5) as con:
             yield PgAdapter(con)
         return
-    con=sqlite3.connect(DB, timeout=30)
+    con = sqlite3.connect(DB, timeout=30)
     try:
-        with con: yield con
-    finally: con.close()
+        with con:
+            yield con
+    finally:
+        con.close()
+
 
 def initialize():
     with db() as con:
-        con.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, dedupe TEXT UNIQUE, data BLOB NOT NULL)")
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, dedupe TEXT UNIQUE, data BLOB NOT NULL)"
+        )
         con.execute("CREATE TABLE IF NOT EXISTS optouts (fingerprint TEXT PRIMARY KEY)")
+        existing = con.execute("SELECT data FROM conversations LIMIT 1").fetchone()
+        if existing:
+            cipher.decrypt(bytes(existing[0]))
+
+
 def save(c):
     with db() as con:
-        con.execute("INSERT INTO conversations VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                    (c["id"],c["dedupe"],cipher.encrypt(json.dumps(c,ensure_ascii=False).encode())))
+        con.execute(
+            "INSERT INTO conversations VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            (
+                c["id"],
+                c["dedupe"],
+                cipher.encrypt(json.dumps(c, ensure_ascii=False).encode()),
+            ),
+        )
+
+
 def load(cid):
-    with db() as con: row=con.execute("SELECT data FROM conversations WHERE id=?",(cid,)).fetchone()
-    if not row: raise HTTPException(404,"Conversation not found")
+    with db() as con:
+        row = con.execute(
+            "SELECT data FROM conversations WHERE id=?", (cid,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Conversation not found")
     return json.loads(cipher.decrypt(bytes(row[0])))
+
+
 def all_cases():
-    with db() as con: rows=con.execute("SELECT data FROM conversations").fetchall()
-    result=[]
+    with db() as con:
+        rows = con.execute("SELECT data FROM conversations").fetchall()
+    result = []
     for row in rows:
-        try: result.append(json.loads(cipher.decrypt(bytes(row[0]))))
-        except Exception: continue
+        try:
+            result.append(json.loads(cipher.decrypt(bytes(row[0]))))
+        except Exception:
+            logger.error("conversation_decryption_failed")
+            raise
     return result
 
-def audit(c,event,**fields):
-    c["timeline"].append({"event":event,"at":time.time(),**fields})
-def message(c,sender,text):
-    c["messages"].append({"sender":sender,"text":text,"at":time.time()})
-    audit(c,"message_"+sender)
-def reply(c,text):
-    if not text: return {"messages":[]}
-    message(c,"agent",text)
+
+def pricing():
+    try:
+        return (
+            float(os.environ["LLM_INPUT_INR_PER_MILLION"]),
+            float(os.environ["LLM_OUTPUT_INR_PER_MILLION"]),
+        )
+    except (KeyError, ValueError):
+        return None
+
+
+def account_usage(c, source):
+    usage = take_usage()
+    if usage:
+        values = (usage.get("input_tokens"), usage.get("output_tokens"))
+        if all(isinstance(x, int) and x >= 0 for x in values):
+            c["llm_input_tokens"] = c.get("llm_input_tokens", 0) + values[0]
+            c["llm_output_tokens"] = c.get("llm_output_tokens", 0) + values[1]
+        if (
+            pricing()
+            and all(isinstance(x, int) and x >= 0 for x in values)
+            and c.get("known_cost_inr") is not None
+        ):
+            c["known_cost_inr"] += (
+                sum(x * y for x, y in zip(values, pricing())) / 1_000_000
+            )
+        else:
+            c["known_cost_inr"] = None
+    elif source in ("fallback", "invalid"):
+        c["known_cost_inr"] = None
+
+
+def audit(c, event, **fields):
+    c["timeline"].append({"event": event, "at": time.time(), **fields})
+
+
+def message(c, sender, text):
+    c["messages"].append({"sender": sender, "text": text, "at": time.time()})
+    audit(c, "message_" + sender)
+
+
+def reply(c, text):
+    if not text:
+        return {"messages": []}
+    message(c, "agent", text)
     save(c)
-    return {"messages":[{"text":text}]}
+    return {"messages": [{"text": text}]}
+
+
 def with_tms(key):
     return TMS(key)
 
-def optout_fingerprint(event,key):
+
+def optout_fingerprint(event, key):
     import hmac
-    phone=re.sub(r"\D","",str(event.get("customer",{}).get("phone") or ""))
-    if len(phone)<8:return ""
-    return hmac.new(key.encode(),phone[-10:].encode(),hashlib.sha256).hexdigest()
+
+    phone = re.sub(r"\D", "", str(event.get("customer", {}).get("phone") or ""))
+    if len(phone) < 8:
+        return ""
+    return hmac.new(key.encode(), phone[-10:].encode(), hashlib.sha256).hexdigest()
+
 
 def is_opted_out(fingerprint):
-    if not fingerprint:return False
-    with db() as con:return bool(con.execute("SELECT fingerprint FROM optouts WHERE fingerprint=?",(fingerprint,)).fetchone())
+    if not fingerprint:
+        return False
+    with db() as con:
+        return bool(
+            con.execute(
+                "SELECT fingerprint FROM optouts WHERE fingerprint=?", (fingerprint,)
+            ).fetchone()
+        )
+
 
 def record_optout(fingerprint):
     if fingerprint:
-        with db() as con:con.execute("INSERT INTO optouts VALUES (?) ON CONFLICT(fingerprint) DO NOTHING",(fingerprint,))
+        with db() as con:
+            con.execute(
+                "INSERT INTO optouts VALUES (?) ON CONFLICT(fingerprint) DO NOTHING",
+                (fingerprint,),
+            )
 
-def start(event,key,shipment=None):
-    dedupe=hashlib.sha256((key+":"+str(event.get("ndr_id",event["awb"]))).encode()).hexdigest()
+
+def start(event, key, shipment=None):
+    dedupe = hashlib.sha256(
+        (key + ":" + str(event.get("ndr_id", event["awb"]))).encode()
+    ).hexdigest()
     with lock:
-        with db() as con: old=con.execute("SELECT id FROM conversations WHERE dedupe=?",(dedupe,)).fetchone()
+        with db() as con:
+            old = con.execute(
+                "SELECT id FROM conversations WHERE dedupe=?", (dedupe,)
+            ).fetchone()
         if old:
-            c=load(old[0])
-            if is_opted_out(c.get("customer_fingerprint","")):
-                c["status"]="OPTED_OUT";c["pending"]=None;save(c)
+            c = load(old[0])
+            if is_opted_out(c.get("customer_fingerprint", "")):
+                c["status"] = "OPTED_OUT"
+                c["pending"] = None
+                save(c)
             return c
-        lang=event.get("customer",{}).get("preferred_language") or event.get("language") or "en"
-        if lang not in ("en","hinglish","hi","ta"): lang="en"
-        c={"id":str(uuid.uuid4()),"dedupe":dedupe,"key":key,"awb":event["awb"],"brand":event.get("brand",""),
-           "customer_fingerprint":optout_fingerprint(event,key),"reason":event["reason_code"],"city":event.get("address",{}).get("city",""),"lang":lang,"status":"CONTACTED",
-           "messages":[],"timeline":[],"pending":None,"operations":[],"created":time.time(),"updated":time.time(),"reminded":False}
+        lang = (
+            event.get("customer", {}).get("preferred_language")
+            or event.get("language")
+            or "en"
+        )
+        if lang not in ("en", "hinglish", "hi", "ta"):
+            lang = "en"
+        policy = brand_policy(event.get("brand", ""))
+        if lang not in policy["languages"]:
+            lang = next(iter(policy["languages"]), "en")
+        c = {
+            "id": str(uuid.uuid4()),
+            "dedupe": dedupe,
+            "key": key,
+            "awb": event["awb"],
+            "brand": event.get("brand", ""),
+            "customer_fingerprint": optout_fingerprint(event, key),
+            "reason": event["reason_code"],
+            "city": event.get("address", {}).get("city", ""),
+            "lang": lang,
+            "status": "CONTACTED",
+            "known_cost_inr": 0.0 if pricing() else None,
+            "messages": [],
+            "timeline": [],
+            "pending": None,
+            "operations": [],
+            "created": time.time(),
+            "updated": time.time(),
+            "reminded": False,
+        }
         if (shipment or {}).get("opted_out") or is_opted_out(c["customer_fingerprint"]):
-            c["status"]="OPTED_OUT"
-        else: message(c,"agent",opening(c["reason"],lang))
-        audit(c,"ndr_received")
+            c["status"] = "OPTED_OUT"
+        else:
+            greeting = opening(c["reason"], lang)
+            if policy["tone"] == "warm":
+                greeting = {
+                    "en": "Hello! ",
+                    "hinglish": "Namaste! ",
+                    "hi": "नमस्ते! ",
+                    "ta": "வணக்கம்! ",
+                }[lang] + greeting
+            message(c, "agent", greeting)
+        audit(c, "ndr_received")
         save(c)
         return c
 
-def success_text(lang, action):
-    if action=="payment-mode":
-        return {"en":"The carrier has requested prepaid payment and sent the payment link. Payment is still pending.","hinglish":"Carrier ne prepaid payment link bhej diya hai. Payment abhi pending hai.","hi":"कैरियर ने ऑनलाइन भुगतान लिंक भेज दिया है। भुगतान अभी बाकी है।","ta":"விநியோக நிறுவனம் ஆன்லைன் கட்டண இணைப்பை அனுப்பியுள்ளது. கட்டணம் இன்னும் நிலுவையில் உள்ளது."}[lang]
-    return say(lang,"done")
 
-def execute(c,action,payload):
-    # Persist before sending, including exact payload and a stable key across retries/restarts.
-    op=next((o for o in c["operations"] if o["action"]==action and o["payload"]==payload and o["status"] in ("pending","success")),None)
-    if not op:
-        op={"id":str(uuid.uuid4()),"action":action,"payload":payload,"status":"pending"}
-        c["operations"].append(op)
-    if op["status"]=="success": return True
-    audit(c,"write_requested",action=action,operation=op["id"])
-    if action!="opt-out": c["status"]="PENDING_WRITE"
-    save(c)
-    t=with_tms(c["key"])
+def valid_delivery_date(value):
     try:
-        t.write(c["awb"],action,payload,op["id"])
+        day = date.fromisoformat(value)
+        return 0 <= (day - today()).days <= 3 and day.weekday() != 6
+    except (TypeError, ValueError):
+        return False
+
+
+def escalation_text(lang):
+    return {
+        "en": "I have handed this to our operations team.",
+        "hinglish": "Aapki request operations team ko de di hai.",
+        "hi": "आपका अनुरोध हमारी टीम को भेज दिया गया है।",
+        "ta": "உங்கள் கோரிக்கை எங்கள் குழுவிற்கு அனுப்பப்பட்டுள்ளது.",
+    }[lang]
+
+
+def success_text(lang, action):
+    if action == "payment-mode":
+        return {
+            "en": "The carrier has requested prepaid payment and sent the payment link. Payment is still pending.",
+            "hinglish": "Carrier ne prepaid payment link bhej diya hai. Payment abhi pending hai.",
+            "hi": "कैरियर ने ऑनलाइन भुगतान लिंक भेज दिया है। भुगतान अभी बाकी है।",
+            "ta": "விநியோக நிறுவனம் ஆன்லைன் கட்டண இணைப்பை அனுப்பியுள்ளது. கட்டணம் இன்னும் நிலுவையில் உள்ளது.",
+        }[lang]
+    return say(lang, "done")
+
+
+def execute(c, action, payload):
+    # Persist before sending, including exact payload and a stable key across retries/restarts.
+    op = next(
+        (
+            o
+            for o in c["operations"]
+            if o["action"] == action
+            and o["payload"] == payload
+            and o["status"] in ("pending", "success")
+        ),
+        None,
+    )
+    if not op:
+        op = {
+            "id": str(uuid.uuid4()),
+            "action": action,
+            "payload": payload,
+            "status": "pending",
+        }
+        c["operations"].append(op)
+    if op["status"] == "success":
+        return True
+    audit(c, "write_requested", action=action, operation=op["id"])
+    if action != "opt-out":
+        c["status"] = "PENDING_WRITE"
+    save(c)
+    t = with_tms(c["key"])
+    try:
+        carrier = t.write(c["awb"], action, payload, op["id"])
+        if isinstance(carrier, dict) and isinstance(carrier.get("status"), str):
+            c["carrier_status"] = carrier["status"]
+            c["carrier_checked_at"] = time.time()
     except TMSRejected:
-        op["status"]="rejected"
-        if action!="opt-out":c["status"]="HUMAN"
-        audit(c,"write_rejected",operation=op["id"])
+        op["status"] = "rejected"
+        if action != "opt-out":
+            c["status"] = "HUMAN"
+        audit(c, "write_rejected", operation=op["id"])
         save(c)
         return False
     except TMSFailure:
-        audit(c,"write_unverified",operation=op["id"])
+        audit(c, "write_unverified", operation=op["id"])
         save(c)
         return False
-    finally: t.close()
-    op["status"]="success"
-    c["status"]="OPTED_OUT" if action=="opt-out" else "RESOLVED"
-    c["resolved_at"]=time.time()
-    c["pending"]=None
-    audit(c,"write_confirmed",action=action,operation=op["id"])
+    finally:
+        t.close()
+    op["status"] = "success"
+    c["status"] = "OPTED_OUT" if action == "opt-out" else "RESOLVED"
+    c["resolved_at"] = time.time()
+    c["pending"] = None
+    audit(c, "write_confirmed", action=action, operation=op["id"])
     save(c)
     return True
 
-def handle(cid,text,operator=False):
-    with lock:
-        c=load(cid)
-        if c["status"]=="OPTED_OUT" or is_opted_out(c.get("customer_fingerprint","")): return {"messages":[]}
-        c["lang"]=language(text,c["lang"])
-        lang=c["lang"]
-        message(c,"human" if operator else "customer",text)
-        c["updated"]=time.time()
-        action,payload=extract(text,c["reason"],c["pending"],c["city"])
-        if action=="opt-out":
-            c["status"]="OPTED_OUT"; c["pending"]=None
-            record_optout(c.get("customer_fingerprint",""))
+
+def handle(cid, text, operator=False):
+    with case_lock(load(cid)):
+        c = load(cid)
+        if c["status"] == "OPTED_OUT" or is_opted_out(
+            c.get("customer_fingerprint", "")
+        ):
+            return {"messages": []}
+        detected = language(text, c["lang"])
+        if detected in brand_policy(c["brand"])["languages"]:
+            c["lang"] = detected
+        lang = c["lang"]
+        message(c, "human" if operator else "customer", text)
+        c["updated"] = time.time()
+        action, payload = extract(text, c["reason"], c["pending"], c["city"])
+        if action == "opt-out":
+            c["status"] = "OPTED_OUT"
+            c["pending"] = None
+            record_optout(c.get("customer_fingerprint", ""))
             for op in c["operations"]:
-                if op["action"]!="opt-out" and op["status"]=="pending": op["status"]="cancelled_unverified"
+                if op["action"] != "opt-out" and op["status"] == "pending":
+                    op["status"] = "cancelled_unverified"
             save(c)
-            execute(c,"opt-out",{})
-            return reply(c,say(lang,"opt-out"))
-        if c["status"] in ("RESOLVED","CLOSED","PENDING_WRITE") or (c["status"]=="HUMAN" and not operator):
-            save(c); return {"messages":[]}
-        if operator: save(c); return {"messages":[]}
-        action,payload,source=enrich(text,c["reason"],lang,action,payload)
-        audit(c,"intent_classified",source=source,intent=action)
-        if action=="human":
-            c["status"]="HUMAN";c["pending"]=None
-            audit(c,"escalated_customer_request")
-            return reply(c,{"en":"I have handed this to our operations team.","hinglish":"Aapki request operations team ko de di hai.","hi":"आपका अनुरोध हमारी टीम को भेज दिया गया है।","ta":"உங்கள் கோரிக்கை எங்கள் குழுவிற்கு அனுப்பப்பட்டுள்ளது."}[lang])
-        if action=="close":
-            c["status"]="CLOSED"; c["pending"]=None
-            return reply(c,say(lang,"close"))
-        if action in ("no_promise","redirect","ask_slot","ask_address"):
-            if re.match(r"^(no\b|nahi\b|नहीं|இல்லை)",text.strip(),re.I):
-                c["pending"]=None;c["status"]="CONTACTED"
-            return reply(c,say(lang,action))
-        if action=="confirm":
-            p=c["pending"]
-            if not p.get("validated"): return reply(c,say(lang,"ask_address" if p["action"]=="address" else "ask_slot"))
-            if p["action"]=="reattempt":
-                day=date.fromisoformat(p["payload"]["date"])
-                if not 0<=(day-today()).days<=3 or day.weekday()==6:
-                    c["pending"]=None;c["status"]="CONTACTED"
-                    return reply(c,say(lang,"ask_slot"))
-            ok=execute(c,p["action"],p["payload"])
-            if not ok and c["status"]=="HUMAN":
-                return reply(c,{"en":"The carrier rejected this request. Our operations team will review it.","hinglish":"Carrier ne request accept nahi ki. Ops team review karegi.","hi":"कैरियर ने अनुरोध स्वीकार नहीं किया। हमारी टीम इसकी जाँच करेगी।","ta":"விநியோக நிறுவனம் கோரிக்கையை ஏற்கவில்லை. எங்கள் குழு சரிபார்க்கும்."}[lang])
-            return reply(c,success_text(lang,p["action"]) if ok else say(lang,"pending"))
-        if action=="reattempt":
-            c["pending"]={"action":action,"payload":payload}
+            execute(c, "opt-out", {})
+            return reply(c, say(lang, "opt-out"))
+        if c["status"] in ("RESOLVED", "CLOSED", "PENDING_WRITE") or (
+            c["status"] == "HUMAN" and not operator
+        ):
+            save(c)
+            return {"messages": []}
+        if operator:
+            save(c)
+            return {"messages": []}
+        action, payload, source = enrich(text, c["reason"], lang, action, payload)
+        account_usage(c, source)
+        audit(c, "intent_classified", source=source, intent=action)
+        if action == "human":
+            c["status"] = "HUMAN"
+            c["pending"] = None
+            audit(c, "escalated_customer_request")
+            return reply(
+                c,
+                {
+                    "en": "I have handed this to our operations team.",
+                    "hinglish": "Aapki request operations team ko de di hai.",
+                    "hi": "आपका अनुरोध हमारी टीम को भेज दिया गया है।",
+                    "ta": "உங்கள் கோரிக்கை எங்கள் குழுவிற்கு அனுப்பப்பட்டுள்ளது.",
+                }[lang],
+            )
+        if action == "decline":
+            c["pending"] = None
+            c["status"] = "CONTACTED"
+            return reply(c, opening(c["reason"], lang))
+        if action == "close":
+            c["status"] = "CLOSED"
+            c["pending"] = None
+            return reply(c, say(lang, "close"))
+        if action in ("no_promise", "redirect", "ask_slot", "ask_address"):
+            if re.match(r"^(no\b|nahi\b|नहीं|இல்லை)", text.strip(), re.I):
+                c["pending"] = None
+                c["status"] = "CONTACTED"
+            return reply(c, say(lang, action))
+        if action == "confirm":
+            p = c["pending"]
+            if p and p["action"] not in brand_policy(c["brand"])["allowed_actions"]:
+                c["status"] = "HUMAN"
+                c["pending"] = None
+                audit(c, "brand_policy_escalation")
+                return reply(c, escalation_text(lang))
+            if not p.get("validated"):
+                return reply(
+                    c,
+                    say(
+                        lang, "ask_address" if p["action"] == "address" else "ask_slot"
+                    ),
+                )
+            if p["action"] == "reattempt":
+                day = date.fromisoformat(p["payload"]["date"])
+                if not 0 <= (day - today()).days <= 3 or day.weekday() == 6:
+                    c["pending"] = None
+                    c["status"] = "CONTACTED"
+                    return reply(c, say(lang, "ask_slot"))
+            ok = execute(c, p["action"], p["payload"])
+            if not ok and c["status"] == "HUMAN":
+                return reply(
+                    c,
+                    {
+                        "en": "The carrier rejected this request. Our operations team will review it.",
+                        "hinglish": "Carrier ne request accept nahi ki. Ops team review karegi.",
+                        "hi": "कैरियर ने अनुरोध स्वीकार नहीं किया। हमारी टीम इसकी जाँच करेगी।",
+                        "ta": "விநியோக நிறுவனம் கோரிக்கையை ஏற்கவில்லை. எங்கள் குழு சரிபார்க்கும்.",
+                    }[lang],
+                )
+            return reply(
+                c, success_text(lang, p["action"]) if ok else say(lang, "pending")
+            )
+        if (
+            action in ("reattempt", "address", "payment-mode", "rto")
+            and action not in brand_policy(c["brand"])["allowed_actions"]
+        ):
+            c["status"] = "HUMAN"
+            c["pending"] = None
+            audit(c, "brand_policy_escalation")
+            return reply(c, escalation_text(lang))
+        if action == "reattempt":
+            c["pending"] = {"action": action, "payload": payload}
             try:
-                delta=(date.fromisoformat(payload["date"])-today()).days
-                valid=0<=delta<=3 and date.fromisoformat(payload["date"]).weekday()!=6 and payload["slot"] in ("morning","afternoon","evening")
-            except (TypeError,ValueError): valid=False
+                delta = (date.fromisoformat(payload["date"]) - today()).days
+                valid = (
+                    0 <= delta <= 3
+                    and date.fromisoformat(payload["date"]).weekday() != 6
+                    and payload["slot"] in ("morning", "afternoon", "evening")
+                )
+            except (TypeError, ValueError):
+                valid = False
             if not valid:
-                c["pending"]["payload"]["date"]=None
-                return reply(c,say(lang,"ask_slot"))
-        if action=="address":
-            c["pending"]={"action":action,"payload":payload}
-            if not re.fullmatch(r"\d{6}",payload["pincode"]): return reply(c,say(lang,"bad_pin"))
-            if not payload.get("line1") or not payload.get("landmark") or not payload.get("city"): return reply(c,say(lang,"ask_address"))
-            t=with_tms(c["key"])
+                if not valid_delivery_date(payload.get("date")):
+                    c["pending"]["payload"]["date"] = None
+                return reply(c, say(lang, "ask_slot"))
+        if action == "address":
+            c["pending"] = {"action": action, "payload": payload}
+            if not payload.get("pincode"):
+                return reply(c, say(lang, "ask_address"))
+            if not re.fullmatch(r"\d{6}", payload["pincode"]):
+                return reply(c, say(lang, "bad_pin"))
+            if (
+                not payload.get("line1")
+                or not payload.get("landmark")
+                or not payload.get("city")
+            ):
+                return reply(c, say(lang, "ask_address"))
+            t = with_tms(c["key"])
             try:
-                if not t.serviceable(payload["pincode"]): return reply(c,say(lang,"bad_pin"))
-            except TMSFailure: return reply(c,say(lang,"pending"))
-            finally: t.close()
+                if not t.serviceable(payload["pincode"]):
+                    return reply(c, say(lang, "bad_pin"))
+            except TMSFailure:
+                return reply(c, say(lang, "pending"))
+            finally:
+                t.close()
         # Only validated proposals may be confirmed.
-        c["pending"]={"action":action,"payload":payload,"validated":True}
-        detail={"reattempt":lambda:payload["date"]+" / "+payload["slot"],
-                "address":lambda:", ".join(payload[k] for k in ("line1","landmark","city","pincode")),
-                "payment-mode":lambda:{"en":"switch to prepaid","hinglish":"online payment","hi":"ऑनलाइन भुगतान","ta":"ஆன்லைன் பணம்"}[lang],
-                "rto":lambda:{"en":"return the parcel","hinglish":"parcel wapas bhejna","hi":"पार्सल वापस भेजना","ta":"பார்சலை திருப்பி அனுப்புதல்"}[lang]}[action]()
-        c["status"]="AWAITING_CONFIRMATION"
-        return reply(c,say(lang,"confirm",detail=detail))
+        c["pending"] = {"action": action, "payload": payload, "validated": True}
+        detail = {
+            "reattempt": lambda: payload["date"] + " / " + payload["slot"],
+            "address": lambda: ", ".join(
+                payload[k] for k in ("line1", "landmark", "city", "pincode")
+            ),
+            "payment-mode": lambda: {
+                "en": "switch to prepaid",
+                "hinglish": "online payment",
+                "hi": "ऑनलाइन भुगतान",
+                "ta": "ஆன்லைன் பணம்",
+            }[lang],
+            "rto": lambda: {
+                "en": "return the parcel",
+                "hinglish": "parcel wapas bhejna",
+                "hi": "पार्सल वापस भेजना",
+                "ta": "பார்சலை திருப்பி அனுப்புதல்",
+            }[lang],
+        }[action]()
+        c["status"] = "AWAITING_CONFIRMATION"
+        return reply(c, say(lang, "confirm", detail=detail))
+
 
 def sweep_once():
     for snapshot in all_cases():
-        active=snapshot["status"] in ("CONTACTED","AWAITING_CONFIRMATION")
-        due=int(os.getenv("ESCALATE_SECONDS","1800") if snapshot["reminded"] else os.getenv("REMINDER_SECONDS","1800"))
-        has_pending=any(op["status"]=="pending" for op in snapshot["operations"])
-        if not (active and time.time()-snapshot["updated"]>=due or has_pending):continue
-        with lock:
-                c=load(snapshot["id"])
-                now=time.time()
-                if c["status"]!="OPTED_OUT" and is_opted_out(c.get("customer_fingerprint","")):
-                    c["status"]="OPTED_OUT";c["pending"]=None;save(c)
-                    continue
-                if c["status"] in ("CONTACTED","AWAITING_CONFIRMATION"):
-                    if not c["reminded"] and now-c["updated"]>=int(os.getenv("REMINDER_SECONDS","1800")):
-                        message(c,"agent",say(c["lang"],"reminder")); c["reminded"]=True;c["updated"]=now;save(c)
-                    elif c["reminded"] and now-c["updated"]>=int(os.getenv("ESCALATE_SECONDS","1800")):
-                        c["status"]="HUMAN";audit(c,"escalated_no_reply");save(c)
-                elif c["status"] in ("PENDING_WRITE","OPTED_OUT"):
-                    op=next((o for o in c["operations"] if o["status"]=="pending" and (c["status"]!="OPTED_OUT" or o["action"]=="opt-out")),None)
-                    if op:
-                        if execute(c,op["action"],op["payload"]) and op["action"]!="opt-out": reply(c,success_text(c["lang"],op["action"]))
+        active = snapshot["status"] in ("CONTACTED", "AWAITING_CONFIRMATION")
+        due = int(
+            os.getenv("ESCALATE_SECONDS", "1800")
+            if snapshot["reminded"]
+            else os.getenv("REMINDER_SECONDS", "1800")
+        )
+        has_pending = any(op["status"] == "pending" for op in snapshot["operations"])
+        if not (active and time.time() - snapshot["updated"] >= due or has_pending):
+            continue
+        with case_lock(snapshot):
+            c = load(snapshot["id"])
+            now = time.time()
+            if c["status"] != "OPTED_OUT" and is_opted_out(
+                c.get("customer_fingerprint", "")
+            ):
+                c["status"] = "OPTED_OUT"
+                c["pending"] = None
+                for op in c["operations"]:
+                    if op["action"] != "opt-out" and op["status"] == "pending":
+                        op["status"] = "cancelled_unverified"
+                save(c)
+                continue
+            if c["status"] in ("CONTACTED", "AWAITING_CONFIRMATION"):
+                if not c["reminded"] and now - c["updated"] >= int(
+                    os.getenv("REMINDER_SECONDS", "1800")
+                ):
+                    message(c, "agent", say(c["lang"], "reminder"))
+                    c["reminded"] = True
+                    c["updated"] = now
+                    save(c)
+                elif c["reminded"] and now - c["updated"] >= int(
+                    os.getenv("ESCALATE_SECONDS", "1800")
+                ):
+                    if (
+                        c.get("voice_opt_in")
+                        and not c.get("voice_attempted")
+                        and voice.enabled()
+                    ):
+                        c["voice_attempted"] = True
+                        audit(c, "voice_attempt_reserved")
+                        save(c)
+                        c["voice_result"] = voice.place_test_call(c["lang"])
+                        audit(c, "voice_fallback", result=c["voice_result"])
+                    c["status"] = "HUMAN"
+                    audit(c, "escalated_no_reply")
+                    save(c)
+            elif c["status"] in ("PENDING_WRITE", "OPTED_OUT"):
+                op = next(
+                    (
+                        o
+                        for o in c["operations"]
+                        if o["status"] == "pending"
+                        and (c["status"] != "OPTED_OUT" or o["action"] == "opt-out")
+                    ),
+                    None,
+                )
+                if op:
+                    if (
+                        execute(c, op["action"], op["payload"])
+                        and op["action"] != "opt-out"
+                    ):
+                        reply(c, success_text(c["lang"], op["action"]))
+
+
 def sweep():
     while not stop.wait(10):
-        try:sweep_once()
+        try:
+            sweep_once()
+            worker_state["sweep"] = "ok"
         except Exception:
-            # Avoid printing exception content (might include SQL or credentials).
-            pass
+            worker_state["sweep"] = "error"
+            logger.warning("sweep_failed")
+
 
 def poll():
-    key=os.getenv("TMS_API_KEY")
-    if not key: return
+    key = os.getenv("TMS_API_KEY")
+    if not key:
+        worker_state["poll"] = "disabled"
+        return
     while not stop.is_set():
-        t=with_tms(key)
+        t = with_tms(key)
         try:
             for event in t.events():
-                if stop.is_set(): break
-                start(event,key)
-        except TMSFailure: pass
-        finally: t.close()
+                if stop.is_set():
+                    break
+                start(event, key)
+            worker_state["poll"] = "ok"
+        except Exception:
+            worker_state["poll"] = "error"
+            logger.warning("poll_failed")
+        finally:
+            t.close()
         stop.wait(60)
+
 
 @asynccontextmanager
 async def lifespan(app):
-    initialize();stop.clear()
-    for target in (sweep,poll): threading.Thread(target=target,daemon=True).start()
+    initialize()
+    stop.clear()
+    for target in (sweep, poll):
+        threading.Thread(target=target, daemon=True).start()
     yield
     stop.set()
 
-app=FastAPI(title="PUNAR | Delivery Recovery",lifespan=lifespan)
+
+app = FastAPI(title="PUNAR | Delivery Recovery", lifespan=lifespan)
+
+
 class Start(BaseModel):
-    awb:str
-    tms_api_key:str
+    awb: str
+    tms_api_key: str
+
+
 class Text(BaseModel):
-    text:str
+    text: str = Field(min_length=1, max_length=4000)
+
+
 def eval_enabled():
-    if os.getenv("EVAL_ENABLED","false").lower() not in ("true","1","yes"): raise HTTPException(404)
-def ops_auth(x_ops_token:str=Header(default="")):
+    if os.getenv("EVAL_ENABLED", "false").lower() not in ("true", "1", "yes"):
+        raise HTTPException(404)
+
+
+def ops_auth(x_ops_token: str = Header(default="")):
     import hmac
-    token=os.getenv("OPS_TOKEN","")
-    if not token or not hmac.compare_digest(token,x_ops_token): raise HTTPException(401,"Ops token required")
+
+    token = os.getenv("OPS_TOKEN", "")
+    if not token or not hmac.compare_digest(token, x_ops_token):
+        raise HTTPException(401, "Ops token required")
+
+
 @app.get("/health")
-def health(): return {"status":"ok","persistent_encryption":bool(KEY),"llm_configured":llm_enabled(),"persistent_database":bool(DATABASE_URL)}
-@app.post("/api/eval/conversations",dependencies=[Depends(eval_enabled)])
-def eval_start(data:Start):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",data.awb): raise HTTPException(400,"Invalid AWB")
-    t=with_tms(data.tms_api_key)
-    try: event=t.ndr(data.awb); shipment=t.shipment(data.awb) if event else None
-    except TMSFailure: raise HTTPException(502,"TMS unavailable")
-    finally: t.close()
-    if not event: raise HTTPException(404,"NDR not found")
-    c=start(event,data.tms_api_key,shipment)
-    return {"conversation_id":c["id"],"messages":[{"text":m["text"]} for m in c["messages"] if m["sender"]=="agent"] if c["status"]!="OPTED_OUT" else []}
-@app.post("/api/eval/conversations/{cid}/messages",dependencies=[Depends(eval_enabled)])
-def eval_message(cid:str,data:Text): return handle(cid,data.text[:4000])
+def health():
+    try:
+        with db() as con:
+            con.execute("SELECT 1").fetchone()
+    except Exception:
+        raise HTTPException(503, "Storage unavailable")
+    return {
+        "status": "ok",
+        "persistent_encryption": bool(KEY),
+        "llm_configured": llm_enabled(),
+        "persistent_database": bool(DATABASE_URL),
+    }
+
+
+@app.post("/api/eval/conversations", dependencies=[Depends(eval_enabled)])
+def eval_start(data: Start):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", data.awb):
+        raise HTTPException(400, "Invalid AWB")
+    t = with_tms(data.tms_api_key)
+    try:
+        event = t.ndr(data.awb)
+        shipment = t.shipment(data.awb) if event else None
+    except TMSFailure:
+        raise HTTPException(502, "TMS unavailable")
+    finally:
+        t.close()
+    if not event:
+        raise HTTPException(404, "NDR not found")
+    c = start(event, data.tms_api_key, shipment)
+    return {
+        "conversation_id": c["id"],
+        "messages": (
+            [{"text": m["text"]} for m in c["messages"] if m["sender"] == "agent"]
+            if c["status"] != "OPTED_OUT"
+            else []
+        ),
+    }
+
+
+@app.post(
+    "/api/eval/conversations/{cid}/messages", dependencies=[Depends(eval_enabled)]
+)
+def eval_message(cid: str, data: Text):
+    return handle(cid, data.text[:4000])
+
+
 def public(c):
-    return {k:c[k] for k in ("id","awb","brand","reason","lang","status","created","updated","messages","timeline")}
-@app.get("/api/ops/cases",dependencies=[Depends(ops_auth)])
+    return {
+        **{
+            k: c[k]
+            for k in (
+                "id",
+                "awb",
+                "brand",
+                "reason",
+                "lang",
+                "status",
+                "created",
+                "updated",
+                "messages",
+                "timeline",
+            )
+        },
+        "carrier_status": c.get("carrier_status"),
+        "resolved_at": c.get("resolved_at"),
+        "operation_status": [
+            {"action": o["action"], "status": o["status"]} for o in c["operations"]
+        ],
+    }
+
+
+@app.get("/api/ops/cases", dependencies=[Depends(ops_auth)])
 def cases():
-    cs=all_cases(); durations=[c["resolved_at"]-c["created"] for c in cs if c.get("resolved_at")]
-    return {"cases":[public(c) for c in cs],"metrics":{"contacted":sum(bool(c["messages"]) for c in cs),"resolved":sum(c["status"]=="RESOLVED" for c in cs),"pending":sum(c["status"]=="PENDING_WRITE" for c in cs),"avg_resolution_seconds":round(sum(durations)/len(durations)) if durations else None,"verified_rescue_percent":None}}
-@app.post("/api/ops/{cid}/takeover",dependencies=[Depends(ops_auth)])
-def takeover(cid:str):
-    with lock:
-        c=load(cid)
-        if c["status"] in ("OPTED_OUT","PENDING_WRITE","RESOLVED","CLOSED"): raise HTTPException(409,"Case is not available for takeover")
-        c["status"]="HUMAN";audit(c,"human_takeover");save(c)
-    return {"status":"HUMAN"}
-@app.post("/api/ops/{cid}/messages",dependencies=[Depends(ops_auth)])
-def human_message(cid:str,data:Text):
-    with lock:
-        c=load(cid)
-        if c["status"]!="HUMAN" or is_opted_out(c.get("customer_fingerprint","")): raise HTTPException(409,"Takeover required or customer opted out")
-        message(c,"human",data.text[:4000]);save(c)
-    return {"ok":True}
+    # The configured sandbox tenant is the operator's data boundary.
+    cs = ops_cases()
+    return {"cases": [public(c) for c in cs], "metrics": calculate(cs)}
+
+
+def ops_cases():
+    key = os.getenv("TMS_API_KEY")
+    return [c for c in all_cases() if not key or c["key"] == key]
+
+
+def ops_case(cid):
+    c = load(cid)
+    key = os.getenv("TMS_API_KEY")
+    if key and c["key"] != key:
+        raise HTTPException(404, "Conversation not found")
+    return c
+
+
+@app.get("/api/ops/diagnostics", dependencies=[Depends(ops_auth)])
+def diagnostics():
+    return {
+        "workers": dict(worker_state),
+        "tms": tms_stats(),
+        "llm_configured": llm_enabled(),
+        "voice_test_configured": voice.enabled(),
+    }
+
+
+@app.get("/api/ops/config", dependencies=[Depends(ops_auth)])
+def ops_config():
+    return {
+        "sandbox_configured": bool(os.getenv("TMS_API_KEY")),
+        "llm_configured": llm_enabled(),
+        "voice_test_configured": voice.enabled(),
+        "brand_policies": {c["brand"]: brand_policy(c["brand"]) for c in ops_cases()},
+    }
+
+
+class DemoCase(BaseModel):
+    reason: Literal[
+        "CUSTOMER_NOT_REACHABLE",
+        "ADDRESS_ISSUE",
+        "FUTURE_DELIVERY_REQUESTED",
+        "CUSTOMER_REFUSED",
+        "COD_NOT_READY",
+    ]
+    language: Literal["en", "hinglish", "hi", "ta"] = "en"
+    voice_opt_in: bool = False
+
+
+@app.post("/api/ops/demo", dependencies=[Depends(ops_auth)])
+def demo_case(data: DemoCase):
+    key = os.getenv("TMS_API_KEY")
+    if not key:
+        raise HTTPException(409, "Configure a dedicated sandbox TMS key")
+    t = with_tms(key)
+    try:
+        event = t.request(
+            "POST",
+            "/v1/sandbox/ndr",
+            {
+                "reason_code": data.reason,
+                "language": data.language,
+                "customer_name": "PUNAR demo",
+            },
+            str(uuid.uuid4()),
+        )
+        c = start(event, key)
+        if data.voice_opt_in and voice.enabled():
+            with case_lock(c):
+                c = load(c["id"])
+                c["voice_opt_in"] = True
+                audit(c, "voice_test_consent")
+                save(c)
+        return {"id": c["id"], "chat_url": "/chat/" + c["id"]}
+    except TMSFailure:
+        raise HTTPException(502, "Sandbox could not create an NDR")
+    finally:
+        t.close()
+
+
+@app.post("/api/ops/{cid}/refresh-carrier", dependencies=[Depends(ops_auth)])
+def refresh_carrier(cid: str):
+    c = ops_case(cid)
+    with case_lock(c):
+        c = ops_case(cid)
+        t = with_tms(c["key"])
+        try:
+            shipment = t.shipment(c["awb"])
+            c["carrier_status"] = shipment.get("status")
+            c["carrier_checked_at"] = time.time()
+            audit(c, "carrier_status_checked", status=c["carrier_status"])
+            save(c)
+            return {"carrier_status": c["carrier_status"]}
+        except TMSFailure:
+            raise HTTPException(502, "Carrier status unavailable")
+        finally:
+            t.close()
+
+
+@app.post("/api/ops/{cid}/takeover", dependencies=[Depends(ops_auth)])
+def takeover(cid: str):
+    with case_lock(ops_case(cid)):
+        c = ops_case(cid)
+        if c["status"] in ("OPTED_OUT", "PENDING_WRITE", "RESOLVED", "CLOSED"):
+            raise HTTPException(409, "Case is not available for takeover")
+        c["status"] = "HUMAN"
+        c["pending"] = None
+        audit(c, "human_takeover")
+        save(c)
+    return {"status": "HUMAN"}
+
+
+@app.post("/api/ops/{cid}/resume", dependencies=[Depends(ops_auth)])
+def resume(cid: str):
+    with case_lock(ops_case(cid)):
+        c = ops_case(cid)
+        if c["status"] != "HUMAN" or is_opted_out(c.get("customer_fingerprint", "")):
+            raise HTTPException(409, "Cannot resume this case")
+        c["status"] = "CONTACTED"
+        c["pending"] = None
+        c["updated"] = time.time()
+        audit(c, "agent_resumed")
+        save(c)
+    return {"status": "CONTACTED"}
+
+
+@app.post("/api/ops/{cid}/messages", dependencies=[Depends(ops_auth)])
+def human_message(cid: str, data: Text):
+    with case_lock(ops_case(cid)):
+        c = ops_case(cid)
+        if c["status"] != "HUMAN" or is_opted_out(c.get("customer_fingerprint", "")):
+            raise HTTPException(409, "Takeover required or customer opted out")
+        message(c, "human", data.text[:4000])
+        save(c)
+    return {"ok": True}
+
+
 @app.get("/api/chat/{cid}")
-def chat(cid:str):
-    c=load(cid)
-    return {"messages":c["messages"],"status":c["status"]}
+def chat(cid: str):
+    c = load(cid)
+    return {"messages": c["messages"], "status": c["status"]}
+
+
 @app.post("/api/chat/{cid}")
-def chat_send(cid:str,data:Text): return handle(cid,data.text[:4000])
-@app.get("/",response_class=HTMLResponse)
-def home():return Path(__file__).with_name("index.html").read_text()
-@app.get("/chat/{cid}",response_class=HTMLResponse)
-def chat_ui(cid:str):return Path(__file__).with_name("chat.html").read_text()
+def chat_send(cid: str, data: Text):
+    return handle(cid, data.text[:4000])
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return Path(__file__).with_name("index.html").read_text()
+
+
+@app.get("/chat/{cid}", response_class=HTMLResponse)
+def chat_ui(cid: str):
+    return Path(__file__).with_name("chat.html").read_text()

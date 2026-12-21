@@ -14,3 +14,9 @@ Live model provider calls require a valid provider key and model ID. Live deploy
 Fresh development sandbox shipments: address correction read back expected pincode; refusal read back RTO_CONFIRMED; STOP read back opted_out=true. Prepaid write read back PREPAID_PENDING and PAYMENT_LINK_SENT (not paid); agent now explicitly communicates payment pending. Earlier phase verified reattempt.
 
 Full state-machine replay with mock TMS: python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl — 300/300 exact expected actions/fields/behaviours on provided examples, not independent or hidden test accuracy.
+
+## Final development rerun
+- 39 tests passed locally; 1 Postgres integration test skipped because no disposable Postgres server was available locally. CI creates an ephemeral Postgres 16 service to run that test.
+- All 300 provided conversations matched expected actions/fields/behavior against the simulated carrier after the final policy changes.
+- Five fresh sandbox cases were created on a dedicated test tenant and exercised via the two exact evaluator HTTP endpoints. Carrier shipment reads verified all five outcomes: reattempt, corrected pincode, PREPAID_PENDING, RTO_CONFIRMED, opted_out=true. No production shipment was used.
+- Frontend script syntax checked with Node. Full browser interaction, real model credential, hosted Postgres/Render and actual consented Twilio call remain to be verified after configuration.
