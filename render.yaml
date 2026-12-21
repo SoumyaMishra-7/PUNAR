@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: punar-delivery-recovery
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn punar.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: DATA_KEY
+        generateValue: true
+      - key: OPS_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: punar-pilot-db
+          property: connectionString
+      - key: TMS_API_KEY
+        sync: false
+      - key: REMINDER_SECONDS
+        value: "1800"
+      - key: ESCALATE_SECONDS
+        value: "1800"
+databases:
+  - name: punar-pilot-db
+    plan: free
+    region: singapore
+    databaseName: punar

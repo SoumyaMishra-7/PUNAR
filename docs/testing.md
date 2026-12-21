@@ -1,0 +1,11 @@
+# Verification — phase 2
+## Local suite
+Run python -m unittest discover -s tests -v. 26 tests passed during development.
+- HTTP: lost response after carrier commit (same idempotency key), 429 Retry-After, bounded 5xx retries, permanent 400 rejection, pagination.
+- Flow: no writes before confirmation, concurrent confirmation single write, persisted operation retry, STOP during uncertain write, same-customer opt-out on another shipment, tenant separation, one reminder then escalation, no agent write after human takeover, date/slot and address validation.
+- Privacy/model: external request contains allowlisted language features only; no raw identity values; unsupported intent, model timeout, malformed output, no model invocation on sensitive or safety paths; model cannot propose RTO.
+- Storage: encrypted SQLite state. PostgreSQL adapter is implemented but requires deployment smoke test.
+## Supplied sample offline check
+python -m scripts.evaluate /path/to/sample_conversations.jsonl: 300/300 intent labels matched. This is extraction-only, not 100% real customer outcomes or hidden evaluator success. The supplied examples guided implementation; they are not a holdout.
+## Remaining verification
+Live model provider calls require a valid provider key and model ID. Live deployment and Postgres smoke test still required. Test the live evaluator paths for address changes, prepaid, refusal, STOP, invalid pincode and forced response loss; measure latency and successful delivery separately from action resolution.

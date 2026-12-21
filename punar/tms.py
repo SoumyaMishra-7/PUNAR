@@ -7,6 +7,10 @@ BASE = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net")
 class TMSFailure(Exception):
     pass
 
+class TMSRejected(TMSFailure):
+    """Definitive client error; retrying same write will not fix it."""
+    pass
+
 class Limiter:
     def __init__(self, max_requests=30, window=60):
         self.max, self.window = max_requests, window
@@ -41,13 +45,13 @@ class TMS:
             try:
                 r = self.client.request(method, path, json=payload,
                      headers={"Idempotency-Key": operation_id} if operation_id else {})
-                if r.status_code < 400:
+                if 200 <= r.status_code < 300:
                     return r.json()
                 if r.status_code == 429:
                     try: delay = max(delay, float(r.headers.get("Retry-After", "1")))
                     except ValueError: pass
                 elif r.status_code < 500:
-                    raise TMSFailure(f"TMS rejected request ({r.status_code})")
+                    raise TMSRejected(f"TMS rejected request ({r.status_code})")
             except (httpx.TransportError, ValueError):
                 pass
             if i < 4: time.sleep(delay)

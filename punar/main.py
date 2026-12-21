@@ -1,4 +1,4 @@
-import os, re, json, uuid, hashlib, sqlite3, threading, time
+import os, re, json, uuid, hashlib, sqlite3, threading, time, base64
 from datetime import date
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -6,17 +6,37 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from .tms import TMS, TMSFailure
+from .tms import TMS, TMSFailure, TMSRejected
 from .agent import extract, language, opening, say, today
+from .llm import enrich, enabled as llm_enabled
 
 DB=os.getenv("PUNAR_DB","punar.db")
+DATABASE_URL=os.getenv("DATABASE_URL","")
+PG_POOL=None
 KEY=os.getenv("DATA_KEY")
-cipher=Fernet(KEY.encode() if KEY else Fernet.generate_key())
+def cipher_key():
+    if not KEY:return Fernet.generate_key()
+    try:
+        Fernet(KEY.encode());return KEY.encode()
+    except ValueError:return base64.urlsafe_b64encode(hashlib.sha256(KEY.encode()).digest())
+cipher=Fernet(cipher_key())
 lock=threading.RLock()
 stop=threading.Event()
 
+class PgAdapter:
+    def __init__(self,conn):self.conn=conn
+    def execute(self,sql,args=()):return self.conn.execute(sql.replace("?","%s").replace(" BLOB "," BYTEA "),args)
+
 @contextmanager
 def db():
+    if DATABASE_URL:
+        global PG_POOL
+        if PG_POOL is None:
+            from psycopg_pool import ConnectionPool
+            PG_POOL=ConnectionPool(DATABASE_URL,min_size=1,max_size=5,kwargs={"connect_timeout":5},open=True)
+        with PG_POOL.connection() as con:
+            yield PgAdapter(con)
+        return
     con=sqlite3.connect(DB, timeout=30)
     try:
         with con: yield con
@@ -25,6 +45,7 @@ def db():
 def initialize():
     with db() as con:
         con.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, dedupe TEXT UNIQUE, data BLOB NOT NULL)")
+        con.execute("CREATE TABLE IF NOT EXISTS optouts (fingerprint TEXT PRIMARY KEY)")
 def save(c):
     with db() as con:
         con.execute("INSERT INTO conversations VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
@@ -32,12 +53,12 @@ def save(c):
 def load(cid):
     with db() as con: row=con.execute("SELECT data FROM conversations WHERE id=?",(cid,)).fetchone()
     if not row: raise HTTPException(404,"Conversation not found")
-    return json.loads(cipher.decrypt(row[0]))
+    return json.loads(cipher.decrypt(bytes(row[0])))
 def all_cases():
     with db() as con: rows=con.execute("SELECT data FROM conversations").fetchall()
     result=[]
     for row in rows:
-        try: result.append(json.loads(cipher.decrypt(row[0])))
+        try: result.append(json.loads(cipher.decrypt(bytes(row[0]))))
         except Exception: continue
     return result
 
@@ -54,18 +75,35 @@ def reply(c,text):
 def with_tms(key):
     return TMS(key)
 
+def optout_fingerprint(event,key):
+    import hmac
+    phone=re.sub(r"\D","",str(event.get("customer",{}).get("phone") or ""))
+    if len(phone)<8:return ""
+    return hmac.new(key.encode(),phone[-10:].encode(),hashlib.sha256).hexdigest()
+
+def is_opted_out(fingerprint):
+    if not fingerprint:return False
+    with db() as con:return bool(con.execute("SELECT fingerprint FROM optouts WHERE fingerprint=?",(fingerprint,)).fetchone())
+
+def record_optout(fingerprint):
+    if fingerprint:
+        with db() as con:con.execute("INSERT INTO optouts VALUES (?) ON CONFLICT(fingerprint) DO NOTHING",(fingerprint,))
+
 def start(event,key,shipment=None):
     dedupe=hashlib.sha256((key+":"+str(event.get("ndr_id",event["awb"]))).encode()).hexdigest()
     with lock:
         with db() as con: old=con.execute("SELECT id FROM conversations WHERE dedupe=?",(dedupe,)).fetchone()
-        if old: return load(old[0])
+        if old:
+            c=load(old[0])
+            if is_opted_out(c.get("customer_fingerprint","")):
+                c["status"]="OPTED_OUT";c["pending"]=None;save(c)
+            return c
         lang=event.get("customer",{}).get("preferred_language") or event.get("language") or "en"
         if lang not in ("en","hinglish","hi","ta"): lang="en"
         c={"id":str(uuid.uuid4()),"dedupe":dedupe,"key":key,"awb":event["awb"],"brand":event.get("brand",""),
-           "reason":event["reason_code"],"city":event.get("address",{}).get("city",""),"lang":lang,"status":"CONTACTED",
+           "customer_fingerprint":optout_fingerprint(event,key),"reason":event["reason_code"],"city":event.get("address",{}).get("city",""),"lang":lang,"status":"CONTACTED",
            "messages":[],"timeline":[],"pending":None,"operations":[],"created":time.time(),"updated":time.time(),"reminded":False}
-        existing=all_cases()
-        if (shipment or {}).get("opted_out") or any(x["awb"]==c["awb"] and x["key"]==key and x["status"]=="OPTED_OUT" for x in existing):
+        if (shipment or {}).get("opted_out") or is_opted_out(c["customer_fingerprint"]):
             c["status"]="OPTED_OUT"
         else: message(c,"agent",opening(c["reason"],lang))
         audit(c,"ndr_received")
@@ -85,6 +123,12 @@ def execute(c,action,payload):
     t=with_tms(c["key"])
     try:
         t.write(c["awb"],action,payload,op["id"])
+    except TMSRejected:
+        op["status"]="rejected"
+        if action!="opt-out":c["status"]="HUMAN"
+        audit(c,"write_rejected",operation=op["id"])
+        save(c)
+        return False
     except TMSFailure:
         audit(c,"write_unverified",operation=op["id"])
         save(c)
@@ -101,7 +145,7 @@ def execute(c,action,payload):
 def handle(cid,text,operator=False):
     with lock:
         c=load(cid)
-        if c["status"]=="OPTED_OUT": return {"messages":[]}
+        if c["status"]=="OPTED_OUT" or is_opted_out(c.get("customer_fingerprint","")): return {"messages":[]}
         c["lang"]=language(text,c["lang"])
         lang=c["lang"]
         message(c,"human" if operator else "customer",text)
@@ -109,6 +153,7 @@ def handle(cid,text,operator=False):
         action,payload=extract(text,c["reason"],c["pending"],c["city"])
         if action=="opt-out":
             c["status"]="OPTED_OUT"; c["pending"]=None
+            record_optout(c.get("customer_fingerprint",""))
             for op in c["operations"]:
                 if op["action"]!="opt-out" and op["status"]=="pending": op["status"]="cancelled_unverified"
             save(c)
@@ -117,6 +162,12 @@ def handle(cid,text,operator=False):
         if c["status"] in ("RESOLVED","CLOSED","PENDING_WRITE") or (c["status"]=="HUMAN" and not operator):
             save(c); return {"messages":[]}
         if operator: save(c); return {"messages":[]}
+        action,payload,source=enrich(text,c["reason"],lang,action,payload)
+        audit(c,"intent_classified",source=source,intent=action)
+        if action=="human":
+            c["status"]="HUMAN";c["pending"]=None
+            audit(c,"escalated_customer_request")
+            return reply(c,{"en":"I have handed this to our operations team.","hinglish":"Aapki request operations team ko de di hai.","hi":"आपका अनुरोध हमारी टीम को भेज दिया गया है।","ta":"உங்கள் கோரிக்கை எங்கள் குழுவிற்கு அனுப்பப்பட்டுள்ளது."}[lang])
         if action=="close":
             c["status"]="CLOSED"; c["pending"]=None
             return reply(c,say(lang,"close"))
@@ -127,7 +178,14 @@ def handle(cid,text,operator=False):
         if action=="confirm":
             p=c["pending"]
             if not p.get("validated"): return reply(c,say(lang,"ask_address" if p["action"]=="address" else "ask_slot"))
+            if p["action"]=="reattempt":
+                day=date.fromisoformat(p["payload"]["date"])
+                if not 0<=(day-today()).days<=3 or day.weekday()==6:
+                    c["pending"]=None;c["status"]="CONTACTED"
+                    return reply(c,say(lang,"ask_slot"))
             ok=execute(c,p["action"],p["payload"])
+            if not ok and c["status"]=="HUMAN":
+                return reply(c,{"en":"The carrier rejected this request. Our operations team will review it.","hinglish":"Carrier ne request accept nahi ki. Ops team review karegi.","hi":"कैरियर ने अनुरोध स्वीकार नहीं किया। हमारी टीम इसकी जाँच करेगी।","ta":"விநியோக நிறுவனம் கோரிக்கையை ஏற்கவில்லை. எங்கள் குழு சரிபார்க்கும்."}[lang])
             return reply(c,say(lang,"done" if ok else "pending"))
         if action=="reattempt":
             c["pending"]={"action":action,"payload":payload}
@@ -156,11 +214,18 @@ def handle(cid,text,operator=False):
         c["status"]="AWAITING_CONFIRMATION"
         return reply(c,say(lang,"confirm",detail=detail))
 
-def sweep():
-    while not stop.wait(10):
+def sweep_once():
+    for snapshot in all_cases():
+        active=snapshot["status"] in ("CONTACTED","AWAITING_CONFIRMATION")
+        due=int(os.getenv("ESCALATE_SECONDS","1800") if snapshot["reminded"] else os.getenv("REMINDER_SECONDS","1800"))
+        has_pending=any(op["status"]=="pending" for op in snapshot["operations"])
+        if not (active and time.time()-snapshot["updated"]>=due or has_pending):continue
         with lock:
-            for c in all_cases():
+                c=load(snapshot["id"])
                 now=time.time()
+                if c["status"]!="OPTED_OUT" and is_opted_out(c.get("customer_fingerprint","")):
+                    c["status"]="OPTED_OUT";c["pending"]=None;save(c)
+                    continue
                 if c["status"] in ("CONTACTED","AWAITING_CONFIRMATION"):
                     if not c["reminded"] and now-c["updated"]>=int(os.getenv("REMINDER_SECONDS","1800")):
                         message(c,"agent",say(c["lang"],"reminder")); c["reminded"]=True;c["updated"]=now;save(c)
@@ -170,6 +235,13 @@ def sweep():
                     op=next((o for o in c["operations"] if o["status"]=="pending" and (c["status"]!="OPTED_OUT" or o["action"]=="opt-out")),None)
                     if op:
                         if execute(c,op["action"],op["payload"]) and op["action"]!="opt-out": reply(c,say(c["lang"],"done"))
+def sweep():
+    while not stop.wait(10):
+        try:sweep_once()
+        except Exception:
+            # Avoid printing exception content (might include SQL or credentials).
+            pass
+
 def poll():
     key=os.getenv("TMS_API_KEY")
     if not key: return
@@ -203,7 +275,7 @@ def ops_auth(x_ops_token:str=Header(default="")):
     token=os.getenv("OPS_TOKEN","")
     if not token or not hmac.compare_digest(token,x_ops_token): raise HTTPException(401,"Ops token required")
 @app.get("/health")
-def health(): return {"status":"ok","persistent_encryption":bool(KEY)}
+def health(): return {"status":"ok","persistent_encryption":bool(KEY),"llm_configured":llm_enabled(),"persistent_database":bool(DATABASE_URL)}
 @app.post("/api/eval/conversations",dependencies=[Depends(eval_enabled)])
 def eval_start(data:Start):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",data.awb): raise HTTPException(400,"Invalid AWB")
@@ -233,7 +305,7 @@ def takeover(cid:str):
 def human_message(cid:str,data:Text):
     with lock:
         c=load(cid)
-        if c["status"]!="HUMAN": raise HTTPException(409,"Takeover required")
+        if c["status"]!="HUMAN" or is_opted_out(c.get("customer_fingerprint","")): raise HTTPException(409,"Takeover required or customer opted out")
         message(c,"human",data.text[:4000]);save(c)
     return {"ok":True}
 @app.get("/api/chat/{cid}")
