@@ -14,6 +14,8 @@ from punar import main
 def evaluate(path):
     totals = collections.Counter()
     errors = collections.Counter()
+    languages = collections.defaultdict(collections.Counter)
+    reasons = collections.defaultdict(collections.Counter)
     original = main.DB
     with tempfile.TemporaryDirectory() as temp:
         main.DB = temp + "/eval.db"
@@ -29,6 +31,8 @@ def evaluate(path):
                     gold = row["gold"]
                     expected = gold["action"]
                     totals["total"] += 1
+                    languages[row["language"]]["total"] += 1
+                    reasons[row["reason_code"]]["total"] += 1
                     event = {
                         "awb": str(i),
                         "ndr_id": str(i),
@@ -108,6 +112,8 @@ def evaluate(path):
                         )
                     if ok:
                         totals["correct"] += 1
+                        languages[row["language"]]["correct"] += 1
+                        reasons[row["reason_code"]]["correct"] += 1
                     else:
                         errors[expected] += 1
         finally:
@@ -116,6 +122,9 @@ def evaluate(path):
         **totals,
         "accuracy": totals["correct"] / max(1, totals["total"]),
         "failures_by_expected": dict(errors),
+        "by_language": {k: {"total": v["total"], "correct": v["correct"], "accuracy": v["correct"]/v["total"]} for k,v in sorted(languages.items())},
+        "by_reason": {k: {"total": v["total"], "correct": v["correct"], "accuracy": v["correct"]/v["total"]} for k,v in sorted(reasons.items())},
+        "mode": "simulated_carrier_deterministic",
     }
 
 
