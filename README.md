@@ -150,7 +150,7 @@ python -m scripts.smoke_tms
 
 | Check | Recorded development result |
 | --- | --- |
-| Automated tests | 57 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
+| Automated tests | 61 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
 | Supplied intent labels | 300/300 matches |
 | Supplied state-machine replay | 300/300 against simulated TMS (EN 94, Hinglish 88, HI 69, TA 49) |
 | Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
@@ -163,7 +163,7 @@ The supplied examples informed implementation — they are not independent test 
 
 ## Operator evidence
 
-The impact panel reports RTO and reattempt success only among carrier-terminal cases. INR 150–200 per recovery candidate is potential freight exposure, not realized savings. The diagnostic panel reports provider probe status, process-local request counts and voice configuration. Unknown costs/denominators remain unavailable rather than fabricated.
+The impact panel reports reply rate, p95 resolution, and RTO/reattempt success among carrier-terminal outcomes. A scheduled or prepaid-pending status is not a verified rescue. The read-only worker checks up to five due recovery candidates every two minutes, with a 30-minute per-case cooldown and the same 30 rpm limiter; it never writes a carrier action. The queue requests compact rows and only the selected case’s full history. INR 150–200 per recovery candidate is potential freight exposure, not realized savings. The diagnostic panel reports provider probe status, process-local request counts and voice configuration. Unknown costs/denominators remain unavailable rather than fabricated.
 
 ## Repository map
 
