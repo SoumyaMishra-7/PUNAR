@@ -11,7 +11,8 @@ from .policy import brand_policy
 from .metrics import calculate, recovery_candidate
 from . import voice
 from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
-from .agent import extract, language, opening, say, today
+from .agent import extract, explicit_date, language, opening, say, today
+from .quick import choices, LABELS, SLOTS
 from .llm import enrich, take_usage, enabled as llm_enabled
 
 DB = os.getenv("PUNAR_DB", "punar.db")
@@ -354,20 +355,20 @@ def execute(c, action, payload):
     return True
 
 
-def handle(cid, text, operator=False):
+def handle(cid, text, operator=False, guided=None):
     with case_lock(load(cid)):
         c = load(cid)
         if c["status"] == "OPTED_OUT" or is_opted_out(
             c.get("customer_fingerprint", "")
         ):
             return {"messages": []}
-        detected = language(text, c["lang"])
+        detected = c["lang"] if guided else language(text, c["lang"])
         if detected in brand_policy(c["brand"])["languages"]:
             c["lang"] = detected
         lang = c["lang"]
         message(c, "human" if operator else "customer", text)
         c["updated"] = time.time()
-        action, payload = extract(text, c["reason"], c["pending"], c["city"])
+        action, payload = guided if guided else extract(text, c["reason"], c["pending"], c["city"])
         if action == "opt-out":
             c["status"] = "OPTED_OUT"
             c["pending"] = None
@@ -386,7 +387,17 @@ def handle(cid, text, operator=False):
         if operator:
             save(c)
             return {"messages": []}
-        action, payload, source = enrich(text, c["reason"], lang, action, payload)
+        if guided:
+            source = "quick_reply"
+        elif action == "reattempt" and explicit_date(text)[0]:
+            source = "rules"  # never let a model replace explicit or invalid dates
+        else:
+            try:
+                action, payload, source = enrich(text, c["reason"], lang, action, payload)
+            except Exception:
+                # Provider bugs must not silence an otherwise safe deterministic response.
+                source = "fallback"
+                logger.warning("llm_interpretation_failed")
         account_usage(c, source)
         audit(c, "intent_classified", source=source, intent=action)
         if action == "human":
@@ -422,11 +433,11 @@ def handle(cid, text, operator=False):
                 c["pending"] = None
                 audit(c, "brand_policy_escalation")
                 return reply(c, escalation_text(lang))
-            if not p.get("validated"):
+            if not p or not p.get("validated"):
                 return reply(
                     c,
                     say(
-                        lang, "ask_address" if p["action"] == "address" else "ask_slot"
+                        lang, "ask_address" if p and p["action"] == "address" else "ask_slot"
                     ),
                 )
             if p["action"] == "reattempt":
@@ -458,6 +469,7 @@ def handle(cid, text, operator=False):
             audit(c, "brand_policy_escalation")
             return reply(c, escalation_text(lang))
         if action == "reattempt":
+            c["status"] = "CONTACTED"
             c["pending"] = {"action": action, "payload": payload}
             try:
                 delta = (date.fromisoformat(payload["date"]) - today()).days
@@ -473,6 +485,7 @@ def handle(cid, text, operator=False):
                     c["pending"]["payload"]["date"] = None
                 return reply(c, say(lang, "ask_slot"))
         if action == "address":
+            c["status"] = "CONTACTED"
             c["pending"] = {"action": action, "payload": payload}
             if not payload.get("pincode"):
                 return reply(c, say(lang, "ask_address"))
@@ -495,7 +508,7 @@ def handle(cid, text, operator=False):
         # Only validated proposals may be confirmed.
         c["pending"] = {"action": action, "payload": payload, "validated": True}
         detail = {
-            "reattempt": lambda: payload["date"] + " / " + payload["slot"],
+            "reattempt": lambda: payload["date"] + " / " + LABELS[lang][payload["slot"]],
             "address": lambda: ", ".join(
                 payload[k] for k in ("line1", "landmark", "city", "pincode")
             ),
@@ -863,7 +876,50 @@ def human_message(cid: str, data: Text):
 @app.get("/api/chat/{cid}")
 def chat(cid: str):
     c = load(cid)
-    return {"messages": c["messages"], "status": c["status"]}
+    return {"messages": c["messages"], "status": c["status"], "controls": choices(c, today())}
+
+
+class CustomerChoice(BaseModel):
+    choice: Literal["schedule", "address", "payment", "return", "human", "confirm", "change"]
+    revision: str = Field(max_length=150)
+    date: str = Field(default="", max_length=10)
+    slot: str = Field(default="", max_length=12)
+    line1: str = Field(default="", max_length=400)
+    landmark: str = Field(default="", max_length=200)
+    pincode: str = Field(default="", max_length=12)
+    city: str = Field(default="", max_length=100)
+
+
+@app.post("/api/chat/{cid}/choices")
+def chat_choice(cid: str, data: CustomerChoice):
+    with case_lock(load(cid)):
+        c = load(cid)
+        controls = choices(c, today())
+        if data.revision != controls["revision"] or data.choice not in {b["id"] for b in controls["buttons"]}:
+            raise HTTPException(409, "Conversation changed; refresh and choose again.")
+        labels = controls["labels"]
+        i = data.choice
+        text = labels[i]
+        if i == "schedule":
+            if data.date not in controls["dates"] or data.slot not in SLOTS or not valid_delivery_date(data.date):
+                raise HTTPException(422, labels["invalid"])
+            payload = {"date": data.date, "slot": data.slot, "note": "Customer requested delivery re-attempt"}
+            action = "reattempt"
+            text += ": " + data.date + " / " + labels[data.slot]
+        elif i == "address":
+            payload = {"line1": data.line1.strip(), "landmark": data.landmark.strip(),
+                       "pincode": data.pincode.strip(), "city": data.city.strip() or c["city"]}
+            if not all(payload.values()) or not re.fullmatch(r"[0-9]{6}", payload["pincode"]):
+                raise HTTPException(422, say(c["lang"], "bad_pin") if not re.fullmatch(r"[0-9]{6}", payload["pincode"]) else say(c["lang"], "ask_address"))
+            action = "address"
+            text += ": " + ", ".join(payload.values())
+        else:
+            action, payload = {
+                "payment": ("payment-mode", {"mode": "prepaid"}),
+                "return": ("rto", {"reason": "Customer confirmed refusal or disputed order"}),
+                "human": ("human", {}), "confirm": ("confirm", {}), "change": ("decline", {}),
+            }[i]
+        return handle(cid, text, guided=(action, payload))
 
 
 @app.post("/api/chat/{cid}")
