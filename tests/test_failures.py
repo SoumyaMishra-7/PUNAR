@@ -153,6 +153,28 @@ class FlowFailures(unittest.TestCase):
             self.assertEqual(len(c["messages"]), 2)
             self.assertEqual(c["status"], "HUMAN")
 
+    def test_voice_only_once_for_consented_nonresponder(self):
+        c = main.load(self.c["id"])
+        c["voice_opt_in"] = True
+        main.save(c)
+        with patch.dict(os.environ, {"REMINDER_SECONDS": "0", "ESCALATE_SECONDS": "0"}), patch("punar.main.voice.enabled", return_value=True), patch("punar.main.voice.place_test_call", return_value="queued") as call:
+            for _ in range(4):
+                main.sweep_once()
+            call.assert_called_once()
+        c = main.load(c["id"])
+        self.assertEqual(c["status"], "HUMAN")
+        self.assertTrue(c["voice_attempted"])
+
+    def test_voice_never_calls_customer_who_replied(self):
+        c = main.load(self.c["id"])
+        c["voice_opt_in"] = True
+        main.save(c)
+        self.propose()
+        with patch.dict(os.environ, {"REMINDER_SECONDS": "0", "ESCALATE_SECONDS": "0"}), patch("punar.main.voice.enabled", return_value=True), patch("punar.main.voice.place_test_call") as call:
+            for _ in range(4):
+                main.sweep_once()
+            call.assert_not_called()
+
     def test_human_takeover_disables_agent(self):
         self.propose()
         main.takeover(self.c["id"])
