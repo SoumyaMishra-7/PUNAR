@@ -1,20 +1,91 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>PUNAR · Delivery assistance</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#e6ede5;color:#183b32;font:15px/1.5 system-ui,sans-serif}main{max-width:560px;margin:auto;height:100dvh;display:flex;flex-direction:column;background:#f4f7f0;box-shadow:0 0 50px #173e3418}header{background:#153d33;color:white;padding:17px;display:flex;align-items:center;gap:11px}.logo{background:#d8f2bb;color:#153d33;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;font-size:29px;font-weight:bold}header b{font-size:17px;display:block}header small{display:block;font-size:12px;color:#c3d9cb}.state{display:flex;justify-content:space-between;align-items:center;padding:10px 15px;background:#fff;border-bottom:1px solid #e0e6de;font-size:12px;color:#687a70}.state b{color:#276b50}#messages{flex:1;overflow:auto;padding:20px 16px;display:flex;flex-direction:column;gap:12px;background:radial-gradient(circle at 1px 1px,#dfe8db 1px,transparent 1px);background-size:18px 18px}.bubble{background:white;padding:12px 15px;max-width:88%;align-self:flex-start;border-radius:3px 13px 13px 13px;box-shadow:0 1px 2px #0001;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.customer{align-self:flex-end;background:#d8edcf;border-radius:13px 3px 13px 13px}.bubble.human{border-left:3px solid #d5af62}.bubble small{display:block;font-size:10px;color:#839184;margin-top:6px;text-align:right}.system{font-size:12px;text-align:center;color:#75877b;padding:7px}#quick{display:flex;gap:7px;overflow:auto;padding:10px 12px 0;background:white}#quick button{background:#f0f7ee;color:#1e6247;border:1px solid #dce9d7;font-size:12px;white-space:nowrap;padding:7px 12px}form{display:flex;padding:12px;gap:8px;background:white}input{min-width:0;flex:1;padding:12px;border:1px solid #cad8cc;border-radius:20px;font:inherit}button{background:#17674e;color:white;border:0;border-radius:20px;padding:10px 18px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible{outline:3px solid #9dc189;outline-offset:2px}.opt{background:none;color:#687a70;font-size:12px;padding:4px 8px;border-radius:4px;text-decoration:underline}#error{color:#a33b30;padding:0 14px;margin:0;background:white;font-size:12px}.privacy{font-size:10px;color:#718478;background:white;padding:0 14px 8px;text-align:center}[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#e6ede5;color:#183b32;font:15px/1.5 system-ui,sans-serif}main{max-width:560px;margin:auto;height:100dvh;display:flex;flex-direction:column;background:#f4f7f0;box-shadow:0 0 50px #173e3418}header{background:#153d33;color:white;padding:17px;display:flex;align-items:center;gap:11px}.logo{background:#d8f2bb;color:#153d33;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;font-size:29px;font-weight:bold}header b{font-size:17px;display:block}header small{display:block;font-size:12px;color:#c3d9cb}.state{display:flex;justify-content:space-between;align-items:center;padding:10px 15px;background:#fff;border-bottom:1px solid #e0e6de;font-size:12px;color:#687a70}.state b{color:#276b50}#messages{flex:1;overflow:auto;padding:20px 16px;display:flex;flex-direction:column;gap:12px;background:radial-gradient(circle at 1px 1px,#dfe8db 1px,transparent 1px);background-size:18px 18px}.bubble{background:white;padding:12px 15px;max-width:88%;align-self:flex-start;border-radius:3px 13px 13px 13px;box-shadow:0 1px 2px #0001;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.customer{align-self:flex-end;background:#d8edcf;border-radius:13px 3px 13px 13px}.bubble.human{border-left:3px solid #d5af62}.bubble small{display:block;font-size:10px;color:#839184;margin-top:6px;text-align:right}.system{font-size:12px;text-align:center;color:#75877b;padding:7px}#quick{display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto;padding:12px;background:white;border-top:1px solid #e1e9df}.options{display:flex;gap:7px;flex-wrap:wrap}.quick-label{font-size:12px;color:#526e60;font-weight:650}.choice-panel{display:grid;gap:8px}.choice-panel label{font-size:12px;font-weight:650;display:grid;gap:3px}.choice-panel input,.choice-panel select{border-radius:10px;padding:9px;width:100%;border:1px solid #cad8cc;background:white;font:inherit;color:#183b32}.choice-panel .primary{background:#17674e!important;color:white!important;border:0!important}.choice-panel button[aria-pressed=true]{background:#17674e!important;color:white!important}.notice{padding:10px 14px;background:#fff9e8;font-size:12px;color:#795d25}#quick button{background:#f0f7ee;color:#1e6247;border:1px solid #dce9d7;font-size:12px;white-space:nowrap;padding:7px 12px}form{display:flex;padding:12px;gap:8px;background:white}input{min-width:0;flex:1;padding:12px;border:1px solid #cad8cc;border-radius:20px;font:inherit}button{background:#17674e;color:white;border:0;border-radius:20px;padding:10px 18px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible{outline:3px solid #9dc189;outline-offset:2px}.opt{background:none;color:#687a70;font-size:12px;padding:4px 8px;border-radius:4px;text-decoration:underline}#error{color:#a33b30;padding:0 14px;margin:0;background:white;font-size:12px}.privacy{font-size:10px;color:#718478;background:white;padding:0 14px 8px;text-align:center}[hidden]{display:none!important}
 </style></head><body><main>
 <header><div class="logo">↻</div><div><b>PUNAR Delivery Support</b><small>Delivery assistance · sandbox pilot</small></div></header>
 <div class="state"><b id="status">Connecting…</b><button class="opt" id="stop" disabled>Stop messages</button></div>
 <div id="messages" aria-live="polite"><p class="system">Loading the conversation…</p></div>
-<div id="quick" hidden><button data-reply="Yes, correct">Yes, confirm</button><button data-reply="No">No, change</button></div>
+<div id="notice" class="notice" hidden role="status"></div><div id="quick" hidden></div>
 <p id="error" role="alert"></p>
 <form id="form"><input id="text" placeholder="Type a message…" aria-label="Customer message" maxlength="4000" required><button id="send" disabled>Send</button></form><div class="privacy">Never share OTPs, card numbers or payment passwords here.</div>
 </main><script>
 'use strict';
-const cid=location.pathname.split('/').pop(),$=id=>document.getElementById(id);let state='',sending=false,loaded=false,signature='';
-const closed=()=>['OPTED_OUT','RESOLVED','CLOSED'].includes(state);
-function controls(){$('send').disabled=sending||!loaded||closed();$('text').disabled=!loaded||closed();$('stop').disabled=sending||!loaded||state==='OPTED_OUT';$('quick').hidden=state!=='AWAITING_CONFIRMATION'||sending}
-async function refresh(){try{const r=await fetch('/api/chat/'+encodeURIComponent(cid),{cache:'no-store'});if(!r.ok)throw Error(r.status===404?'Conversation not found':'Connection failed');const d=await r.json();state=d.status;loaded=true;const next=JSON.stringify(d.messages);if(signature!==next){const box=$('messages');box.replaceChildren(...d.messages.map(m=>{const p=document.createElement('div');p.className='bubble '+m.sender;const text=document.createElement('div');text.textContent=m.text;const time=document.createElement('small');time.textContent=m.sender+' · '+new Date(m.at*1000).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});p.append(text,time);return p}));box.scrollTop=box.scrollHeight;signature=next}$('status').textContent=state.replaceAll('_',' ');$('error').textContent='';controls()}catch(e){$('error').textContent=e.message;controls()}}
-async function send(text){if(sending||!loaded||(!text.trim()))return;sending=true;controls();try{const r=await fetch('/api/chat/'+encodeURIComponent(cid),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(!r.ok)throw Error('Message not confirmed; refresh before retrying.');$('text').value='';await refresh()}catch(e){$('error').textContent=e.message}finally{sending=false;controls()}}
-$('form').onsubmit=e=>{e.preventDefault();send($('text').value)};$('stop').onclick=()=>send('STOP');for(const b of document.querySelectorAll('[data-reply]'))b.onclick=()=>send(b.dataset.reply);refresh();setInterval(refresh,4000);
+const cid=location.pathname.split('/').pop(),$=id=>document.getElementById(id);
+let state='',sending=false,loaded=false,signature='',controlSignature='',config=null,mode='',refreshPromise=null,epoch=0;
+const terminal=()=>['OPTED_OUT','RESOLVED','CLOSED'].includes(state);
+const label=k=>config?.labels?.[k]||k;
+const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
+const button=(text,fn,cls)=>{const b=node('button',text,cls);b.type='button';b.onclick=fn;return b};
+function controls(){
+  $('send').disabled=sending||!loaded||terminal()||state==='PENDING_WRITE';
+  $('text').disabled=sending||!loaded||terminal()||state==='PENDING_WRITE';
+  $('stop').disabled=sending||!loaded||state==='OPTED_OUT';
+  $('quick').hidden=!loaded||terminal()||!config?.buttons?.length;
+  for(const b of $('quick').querySelectorAll('button,input,select'))b.disabled=sending;
+  $('notice').hidden=!['HUMAN','PENDING_WRITE'].includes(state);
+  if(!$('notice').hidden)$('notice').textContent=label(state==='HUMAN'?'waiting':'processing');
+}
+function buildChoices(){
+  const root=$('quick');root.replaceChildren();if(!config?.buttons?.length){controls();return}
+  root.append(node('span',label('choose'),'quick-label'));
+  if(!mode){
+    const group=node('div','','options');
+    for(const item of config.buttons)group.append(button(item.label,()=>{if(['schedule','address'].includes(item.id)){mode=item.id;buildChoices()}else sendChoice(item.id)}));
+    root.append(group);
+  }else{
+    const panel=node('div','','choice-panel'), group=node('div','','options');
+    panel.append(button(label('back'),()=>{mode='';buildChoices()}));
+    const addInput=(key,kind,value='',required=true)=>{
+      const l=node('label',label(key)),i=node('input');i.type=kind;i.value=value;i.required=required;i.id='choice-'+key;l.append(i);panel.append(l);return i
+    };
+    if(mode==='schedule'){
+      const d=addInput('date','date',config.dates.includes(config.draft?.date)?config.draft.date:'');
+      d.min=config.dates[0];d.max=config.dates.at(-1);
+      const dateButtons=node('div','','options');
+      for(const day of config.dates){const formatted=new Date(day+'T12:00:00+05:30').toLocaleDateString(config.language==='hi'?'hi-IN':config.language==='ta'?'ta-IN':'en-IN',{day:'numeric',month:'short',weekday:'short',timeZone:'Asia/Kolkata'});const b=button(formatted,()=>{d.value=day;for(const sibling of dateButtons.children)sibling.setAttribute('aria-pressed',String(sibling===b))});b.setAttribute('aria-pressed',String(d.value===day));dateButtons.append(b)}
+      d.onchange=()=>{for(const [i,b] of Array.from(dateButtons.children).entries())b.setAttribute('aria-pressed',String(config.dates[i]===d.value))};
+      panel.append(dateButtons,node('span',label('slot'),'quick-label'));let slot=config.draft?.slot||'';
+      for(const item of config.slots){const b=button(item.label,()=>{slot=item.id;for(const sibling of group.children)sibling.setAttribute('aria-pressed',String(sibling===b))});b.setAttribute('aria-pressed',String(slot===item.id));group.append(b)}
+      panel.append(group,button(label('propose'),()=>{if(!config.dates.includes(d.value)||!config.slots.some(x=>x.id===slot)){$('error').textContent=label('invalid');return}sendChoice('schedule',{date:d.value,slot})},'primary'));
+    }else{
+      const line=addInput('line1','text'),landmark=addInput('landmark','text'),pin=addInput('pincode','text'),city=addInput('city','text',config.city);
+      line.maxLength=400;landmark.maxLength=200;pin.maxLength=6;pin.inputMode='numeric';city.maxLength=100;
+      panel.append(button(label('propose'),()=>{if(![line,landmark,pin,city].every(x=>x.value.trim())||!/^\d{6}$/.test(pin.value.trim())){$('error').textContent=label('retry');return}sendChoice('address',{line1:line.value,landmark:landmark.value,pincode:pin.value,city:city.value})},'primary'));
+    }
+    root.append(panel);
+  }
+  controls();
+}
+function apply(d){
+  state=d.status;loaded=true;config=d.controls||null;
+  if(config){document.documentElement.lang=config.language==='hinglish'?'en':config.language;$('text').placeholder=label('message');$('send').textContent=label('send');$('stop').textContent=label('stop')}
+  const next=JSON.stringify(d.messages);
+  if(signature!==next){const box=$('messages');box.replaceChildren(...d.messages.map(m=>{const p=node('div','','bubble '+m.sender);p.append(node('div',m.text),node('small',m.sender+' · '+new Date(m.at*1000).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})));return p}));box.scrollTop=box.scrollHeight;signature=next}
+  $('status').textContent=state.replaceAll('_',' ');
+  const nextControls=JSON.stringify(config);
+  if(controlSignature!==nextControls){mode='';controlSignature=nextControls;buildChoices()}
+  controls();
+}
+function refresh(force=false){
+  if(sending&&!force)return Promise.resolve();
+  if(refreshPromise)return refreshPromise;
+  const observed=epoch;refreshPromise=(async()=>{try{const r=await fetch('/api/chat/'+encodeURIComponent(cid),{cache:'no-store'});if(!r.ok)throw Error(r.status===404?'Conversation not found':'Connection failed');const d=await r.json();if(observed===epoch)apply(d)}catch(e){if(observed===epoch)$('error').textContent=e.message}finally{refreshPromise=null;controls()}})();
+  return refreshPromise
+}
+async function transmit(path,body){
+  if(sending||!loaded)return;
+  sending=true;epoch++;$('error').textContent='';controls();
+  try{
+    if(refreshPromise)await refreshPromise;
+    const r=await fetch('/api/chat/'+encodeURIComponent(cid)+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(typeof j.detail==='string'?j.detail:label('retry'))}
+    $('text').value=''; mode='';controlSignature='';await refresh(true);
+  }catch(e){$('error').textContent=e.message;await refresh(true)}
+  finally{sending=false;controls()}
+}
+function send(text){if(!text.trim())return;return transmit('',{text})}
+function sendChoice(choice,fields={}){return transmit('/choices',{choice,revision:config.revision,...fields})}
+$('form').onsubmit=e=>{e.preventDefault();send($('text').value)};$('stop').onclick=()=>send('STOP');
+refresh();setInterval(()=>refresh(),4000);
 </script></body></html>
