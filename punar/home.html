@@ -13,6 +13,38 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 .hero-shell{background:radial-gradient(ellipse 39% 55% at 4% 6%,#f5a489 0%,#edb9be 33%,transparent 78%),radial-gradient(ellipse 38% 52% at 22% 10%,#c5b6d8,transparent 78%),radial-gradient(ellipse 45% 50% at 92% 94%,#ffc2a3,transparent 76%),radial-gradient(ellipse 52% 58% at 64% 95%,#d6e7bc,transparent 76%),#efeee5}
 .brand{font-size:33px;gap:11px;letter-spacing:-.06em}.brand .punar-logo{width:43px;height:43px}.nav{height:96px}.navlinks a{font-size:12px;letter-spacing:.07em}.hero h1{font-family:var(--brand-font);font-weight:590;font-size:clamp(48px,5.45vw,83px);line-height:1.04;letter-spacing:-.075em}.hero p{color:#48564c}.underline:after{border-color:#6c9b64;border-top-width:4px}.cta{background:var(--pine);border-color:var(--pine);border-radius:10px;box-shadow:0 4px 10px #15261b13}.cta:hover{background:#284537}.preview{border:1px solid #aeb9a7;border-radius:20px;box-shadow:0 25px 60px #203b2421,0 2px 7px #203b241a;background:#fcfdf9}.preview-top{padding:15px 20px;background:#fff}.preview-top strong{color:#315044}.demo{background:linear-gradient(145deg,#f5f8ee,#e8f0e2);padding:24px;min-height:480px}.demo-head{border-color:#d3ded0}.demo-head .punar-logo{width:44px;height:44px}.demo-head b{font-size:17px;letter-spacing:-.025em}.demo-head small{color:#65786a}.chat-demo{gap:12px}.speech{border:1px solid #d7e2d2;box-shadow:0 3px 10px #15332009;border-radius:3px 14px 14px 14px;padding:15px;font-size:14px}.speech.sent{border-radius:14px 3px 14px 14px;background:#d6edc4}.mini-controls button{border-color:#bed0b2;background:#fff;border-radius:8px;font-weight:650;padding:11px 13px}.mini-controls button:hover{background:#d7efc4}.mini-footer{color:#5f7160}.benefit .symbol{background:#f8fbf3;border-color:#284b36;color:#284b36;border-radius:10px;width:36px;height:36px}.benefit h3{font-weight:650}.dark{background:#0d1e18}.timeline:before{background:#354e3f}.step{border-color:#3c5140;background:#14271e}.step.active{border-color:#c0e8a6;background:#182e23;box-shadow:0 0 30px #d7f2b50a}.counter{background:#0d1e18}.step-art{background:radial-gradient(ellipse at 70% 70%,#3e6048,#172a20 80%)}.step-art .art-icon{color:#d7f2b5}.step h4{color:#d7f2b5}.light-section{background:#f8f7f1}.tabs button[aria-selected=true]{background:var(--pine)}.evidence{background:radial-gradient(ellipse at 92% 10%,#fbc1a5,transparent 48%),radial-gradient(ellipse at 0% 80%,#c9deb2,transparent 50%),#f1eee7}.proof-card{border-color:#aebca6;background:#fffff9cc;box-shadow:0 12px 24px #29462c0b}.proof-card strong{color:#123324}.closing{background:var(--pine-deep)}.footer-row .brand{font-size:28px}.footer-row .punar-logo{width:37px;height:37px}
 @media(max-width:740px){.hero h1{font-size:clamp(44px,11vw,65px)}.nav{height:76px}.brand{font-size:29px}.brand .punar-logo{width:36px;height:36px}.demo{padding:16px;min-height:400px}.hero{padding-top:32px}.preview-top{padding:12px}.mini-controls button{padding:8px 10px}.intro-inner .punar-logo{width:64px;height:64px}.intro-inner .punar-wordmark{font-size:44px}}
+
+/* Scroll choreography: content is visible by default and motion is progressive enhancement. */
+:root{--motion-ease:cubic-bezier(.22,1,.36,1)}
+.scroll-meter{position:fixed;z-index:100;top:0;left:0;width:100%;height:3px;background:linear-gradient(90deg,#6c9b64,#c8df9f,#f3ab8d);transform:scaleX(0);transform-origin:left;pointer-events:none;opacity:0}
+.motion-ready .scroll-meter{opacity:1}
+.motion-ready .scroll-reveal{transition:opacity .75s var(--motion-ease),translate .85s var(--motion-ease);transition-delay:var(--reveal-delay,0ms)}
+.motion-ready .scroll-reveal.is-pending{opacity:0;translate:0 34px}
+.motion-ready .scroll-reveal.is-pending:focus-within{opacity:1;translate:none;transition:none}
+.motion-ready .scroll-reveal[data-direction=left].is-pending{translate:-28px 14px}
+.motion-ready .scroll-reveal[data-direction=right].is-pending{translate:28px 14px}
+.motion-ready .hero-enter{animation:hero-arrive .95s var(--motion-ease) both;animation-delay:var(--reveal-delay,0ms)}
+@keyframes hero-arrive{from{opacity:0;translate:0 22px}to{opacity:1;translate:none}}
+@keyframes underline-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.motion-ready .hero h1 .underline:after{animation:underline-draw .85s .35s var(--motion-ease) both}
+.hero-shell,.evidence{overflow:hidden}
+.hero-shell:after,.evidence:after{content:"";position:absolute;z-index:-1;pointer-events:none;width:75%;height:65%;left:32%;top:16%;background:radial-gradient(ellipse,rgba(255,255,255,.38),transparent 68%);transform:translate3d(0,var(--ambient-shift,0px),0);opacity:.74}
+.evidence:after{left:-20%;top:30%;background:radial-gradient(ellipse,rgba(255,255,255,.65),transparent 68%)}
+.step{transition:border-color .4s,background .4s,opacity .4s,box-shadow .4s}
+.step-art .art-icon{transition:transform .7s var(--motion-ease);transform:scale(.9)}
+.step.active .art-icon{transform:scale(1.12)}
+.counter{transition:background .4s,border-color .4s,color .4s,box-shadow .4s}
+.active .counter{background:#294934;box-shadow:0 0 0 7px #d7f2b515}
+.progress{height:100%;transform:scaleY(0);transform-origin:top;transition:none}
+.benefit .symbol,.proof-card,.compare-card{transition:transform .35s var(--motion-ease),box-shadow .35s var(--motion-ease),background .3s}
+@media(hover:hover) and (pointer:fine){.benefit:hover .symbol{transform:translateY(-4px) rotate(-6deg);background:var(--mint)}.proof-card:hover,.compare-card:hover{transform:translateY(-5px);box-shadow:0 15px 35px #173a2517}}
+.motion-ready .compare-content.switching .compare-card{animation:hero-arrive .48s var(--motion-ease) both;animation-delay:calc(var(--card-index,0)*70ms)}
+.faq summary:after{transition:transform .3s var(--motion-ease),color .3s}
+.faq details[open] summary:after{transform:rotate(180deg);color:#42734b}
+.motion-ready .faq details[open] p{animation:hero-arrive .38s var(--motion-ease) both}
+@media(max-width:740px){.motion-ready .scroll-reveal.is-pending,.motion-ready .scroll-reveal[data-direction].is-pending{translate:0 22px}.hero-shell:after,.evidence:after{transform:none}}
+@media(prefers-reduced-motion:reduce){.scroll-meter{display:none}.motion-ready .scroll-reveal.is-pending,.motion-ready .scroll-reveal[data-direction].is-pending{opacity:1;translate:none}.step-art .art-icon,.step.active .art-icon,.hero-shell:after,.evidence:after{transform:none!important}.motion-ready .hero-enter{opacity:1;translate:none}}
+
 </style>
 </head>
 <body>
@@ -20,6 +52,7 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
   <div class="intro-inner"><i class="intro-orbit mint"></i><i class="intro-orbit coral"></i><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#d7f2b5">.</span><small>Every delivery, another chance</small></span></div>
   <button type="button" class="intro-skip" id="intro-skip" tabindex="-1">Skip intro</button>
 </div>
+<div class="scroll-meter" id="scroll-meter" aria-hidden="true"></div>
 <main><div class="hero-shell" id="top">
 <header class="wrap nav"><a class="brand" href="#top" aria-label="PUNAR home"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#8da970">.</span></span></a><nav class="navlinks" aria-label="Main navigation"><a href="#how">How it works</a><a href="#experience">Experience</a><a href="#evidence">Evidence</a><a href="#faq">FAQ</a></nav><a class="cta" href="/ops">Open console <span>↗</span></a></header>
 <section class="hero wrap" aria-labelledby="hero-title"><div>
@@ -55,9 +88,19 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 </main>
 <script>
  'use strict';
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+let heroEntered=false;
+function startHeroEntrance(){
+  if(heroEntered||motionPreference.matches)return;
+  heroEntered=true;
+  document.querySelectorAll('.hero h1,.hero p,.hero-actions,.hero .preview').forEach((el,i)=>{
+    el.style.setProperty('--reveal-delay',i*95+'ms');el.classList.add('hero-enter');
+  });
+}
 const intro=document.getElementById('brand-intro'),skipIntro=document.getElementById('intro-skip');
-function closeIntro(){intro.classList.remove('play');intro.setAttribute('aria-hidden','true');skipIntro.tabIndex=-1}
+function closeIntro(){intro.classList.remove('play');intro.setAttribute('aria-hidden','true');skipIntro.tabIndex=-1;startHeroEntrance()}
 try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!sessionStorage.getItem('punar-intro-v1')){sessionStorage.setItem('punar-intro-v1','1');intro.classList.add('play');intro.setAttribute('aria-hidden','false');skipIntro.tabIndex=0;setTimeout(closeIntro,2150)}}catch(_){closeIntro()}
+if(!intro.classList.contains('play'))startHeroEntrance();
 skipIntro.onclick=closeIntro;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeIntro()});
 const copy={
 en:{intro:'We missed your delivery. When would you like us to try again?',pick:['Tomorrow morning','Tomorrow evening','Speak to support'],review:'Please confirm your requested slot:',yes:'Confirm',change:'Change',done:'Demo: delivery slot confirmed. A real case would now write back to the carrier.',support:'Demo: handed over to the operations team.'},
@@ -71,11 +114,54 @@ function options(items){controls.replaceChildren(...items.map(([title,fn])=>{con
 function reset(){const c=copy[lang.value];log.replaceChildren();bubble(c.intro);options(c.pick.map((p,i)=>[p,()=>{bubble(p,true);if(i===2){bubble(c.support);options([])}else{bubble(c.review+' '+p);options([[c.yes,()=>{bubble(c.yes,true);bubble(c.done);options([])}],[c.change,reset]])}}]))}
 lang.addEventListener('change',reset);$('demo-reset').addEventListener('click',reset);reset();
 const comparison={with:[['↻','Guided resolution','Multilingual quick replies and validated choices.'],['✓','Controlled carrier updates','Explicit confirmation and stable write IDs.'],['▤','Visible outcomes','Conversation history, escalation and carrier read-back.']],without:[['…','Repeated manual follow-ups','Operators call customers and track pending replies.'],['↗','Manual system entry','Delivery preferences must be transcribed into the TMS.'],['▤','Fragmented visibility','The team reconciles call notes and carrier status.']]};
-function compare(mode){$('with-tab').setAttribute('aria-selected',String(mode==='with'));$('without-tab').setAttribute('aria-selected',String(mode==='without'));const pane=$('compare-panel');pane.setAttribute('aria-labelledby',mode+'-tab');pane.classList.toggle('manual',mode==='without');pane.replaceChildren(...comparison[mode].map(row=>{const card=document.createElement('article');card.className='compare-card';['span','h3','p'].forEach((tag,i)=>{const el=document.createElement(tag);el.textContent=row[i];card.append(el)});return card}))}
-$('with-tab').onclick=()=>compare('with');$('without-tab').onclick=()=>compare('without');compare('with');
-const steps=[...document.querySelectorAll('.step')],timeline=$('timeline'),progress=$('progress');
-function onScroll(){const middle=window.innerHeight*.55;const rect=timeline.getBoundingClientRect();progress.style.height=Math.max(0,Math.min(rect.height,middle-rect.top))+'px';let closest=0,min=Infinity;steps.forEach((e,i)=>{const r=e.getBoundingClientRect(),d=Math.abs(r.top+r.height/2-middle);if(d<min){min=d;closest=i}});steps.forEach((e,i)=>{e.classList.toggle('active',i===closest);e.classList.toggle('passed',i<closest)})}
-let pending=false;addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(()=>{onScroll();pending=false})}},{passive:true});addEventListener('resize',onScroll);onScroll();
-if('IntersectionObserver'in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.remove('before');observer.unobserve(e.target)}}),{threshold:.12});document.querySelectorAll('.reveal').forEach(e=>{e.classList.add('before');observer.observe(e)})}
+function compare(mode,animate=false){$('with-tab').setAttribute('aria-selected',String(mode==='with'));$('without-tab').setAttribute('aria-selected',String(mode==='without'));const pane=$('compare-panel');pane.setAttribute('aria-labelledby',mode+'-tab');pane.classList.toggle('manual',mode==='without');pane.classList.remove('switching');pane.replaceChildren(...comparison[mode].map((row,i)=>{const card=document.createElement('article');card.className='compare-card';card.style.setProperty('--card-index',i);['span','h3','p'].forEach((tag,i)=>{const el=document.createElement(tag);el.textContent=row[i];card.append(el)});return card}));if(animate)pane.classList.add('switching')}
+$('with-tab').onclick=()=>compare('with',true);$('without-tab').onclick=()=>compare('without',true);compare('with');
+const steps=[...document.querySelectorAll('.step')],timeline=$('timeline'),progress=$('progress'),meter=$('scroll-meter');
+const ambient=[...document.querySelectorAll('.hero-shell,.evidence')];
+let pending=false,activeStep=-1;
+function onScroll(){
+  const viewport=window.innerHeight,middle=viewport*.55,rect=timeline.getBoundingClientRect();
+  const reduced=motionPreference.matches;
+  const ratio=Math.max(0,Math.min(1,(middle-rect.top)/Math.max(1,rect.height)));
+  progress.style.transform='scaleY('+ratio+')';
+  let closest=0,min=Infinity;
+  steps.forEach((el,i)=>{const r=el.getBoundingClientRect(),d=Math.abs(r.top+r.height/2-middle);if(d<min){min=d;closest=i}});
+  if(activeStep!==closest){steps.forEach((el,i)=>{el.classList.toggle('active',i===closest);el.classList.toggle('passed',i<closest)});activeStep=closest}
+  if(!reduced){
+    const range=document.documentElement.scrollHeight-viewport;
+    meter.style.transform='scaleX('+(range>0?Math.max(0,Math.min(1,window.scrollY/range)):0)+')';
+    ambient.forEach(el=>{
+      const r=el.getBoundingClientRect();
+      if(r.bottom>=0&&r.top<=viewport)el.style.setProperty('--ambient-shift',Math.max(-42,Math.min(42,(viewport/2-r.top-r.height/2)*.075))+'px');
+    });
+  }
+}
+function scheduleScroll(){if(!pending){pending=true;requestAnimationFrame(()=>{onScroll();pending=false})}}
+addEventListener('scroll',scheduleScroll,{passive:true});addEventListener('resize',scheduleScroll);
+let revealObserver;
+function setupMotion(){
+  if(revealObserver){revealObserver.disconnect();revealObserver=null}
+  document.querySelectorAll('.scroll-reveal.is-pending').forEach(el=>el.classList.remove('is-pending'));
+  document.documentElement.classList.toggle('motion-ready',!motionPreference.matches);
+  if(motionPreference.matches||!('IntersectionObserver'in window)){onScroll();return}
+  revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
+    if(entry.isIntersecting){entry.target.classList.remove('is-pending');revealObserver?.unobserve(entry.target)}
+  }),{threshold:0,rootMargin:'0px 0px -45px 0px'});
+  const groups=[
+    ['.benefit',85],['.sectionintro',0],['.step-art',0,'left'],['.step > div:last-child',0,'right'],
+    ['.comparison',0],['.proof-card',100],['.evidence .caption,.evidence .cta',0],
+    ['.faq details',65],['.closing-top > *',100],['.footer-row',0]
+  ];
+  groups.forEach(([selector,stagger,direction])=>document.querySelectorAll(selector).forEach((el,i)=>{
+    el.classList.add('scroll-reveal');el.style.setProperty('--reveal-delay',Math.min(i,3)*stagger+'ms');
+    if(direction)el.dataset.direction=direction;
+    // Never hide content already on screen (including deep-linked sections).
+    if(el.getBoundingClientRect().top>window.innerHeight-15){el.classList.add('is-pending');revealObserver.observe(el)}
+  }));
+  onScroll();
+}
+document.addEventListener('focusin',event=>{const el=event.target.closest('.scroll-reveal.is-pending');if(el){el.classList.remove('is-pending');revealObserver?.unobserve(el)}});
+motionPreference.addEventListener?.('change',setupMotion);
+setupMotion();
 </script>
 </body></html>
