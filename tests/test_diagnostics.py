@@ -25,3 +25,16 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["potential_freight_savings_range_inr"], [450, 600])
         self.assertEqual(result["verified_delivery_freight_equivalent_range_inr"], [150, 200])
         self.assertIsNone(result["cost_per_verified_delivery_inr"])
+
+
+    def test_nonterminal_status_never_counts_as_verified_rescue(self):
+        def case(status, customer):
+            return {"status": "RESOLVED", "carrier_status": status, "created": 100,
+                    "resolved_at": 220, "messages": [{"sender": "agent"}] + ([{"sender": "customer"}] if customer else []),
+                    "operations": [{"status": "success", "action": "reattempt"}]}
+        result = metrics.calculate([case("REATTEMPT_SCHEDULED", True), case("DELIVERED", False)])
+        self.assertEqual(result["verified_candidates"], 1)
+        self.assertEqual(result["awaiting_terminal_status"], 1)
+        self.assertIsNone(result["verified_rescue_percent"])
+        self.assertEqual(result["customer_reply_percent"], 50)
+        self.assertEqual(result["p95_resolution_seconds"], 120)
