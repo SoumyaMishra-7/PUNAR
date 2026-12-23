@@ -71,6 +71,17 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
+    def test_homepage_preserves_operations_console(self):
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn('href="/ops"', home.text)
+        self.assertIn('Interactive demo', home.text)
+        ops = self.client.get("/ops")
+        self.assertEqual(ops.status_code, 200)
+        self.assertIn("Delivery recovery", ops.text)
+        self.assertIn("Operations token", ops.text)
+        self.assertEqual(self.client.get("/api/ops/cases").status_code, 401)
+
     def test_exact_api_contract_and_multiturn(self):
         cid = self.start()
         self.send(cid, "Tomorrow")
