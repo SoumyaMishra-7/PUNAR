@@ -11,7 +11,7 @@ python -m scripts.smoke_tms
 
 ## Recorded pilot replay (23 December 2026)
 
-54 tests run locally: 53 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
+58 tests run locally: 57 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
 Both intent matching and deterministic full-flow replay matched all 300 supplied examples.
 
 | Language | Passing / total |
@@ -43,3 +43,6 @@ The replay checks expected action, structured fields and behaviour with a simula
 Earlier dedicated sandbox smoke verified all five evaluator flows: reschedule, corrected pincode, prepaid initiation (PREPAID_PENDING, not paid), RTO_CONFIRMED and opted_out=true. A subsequent deployed check verified Tamil guided scheduling and Indian day-first free-text scheduling. These are sandbox actions, not actual deliveries.
 
 The deployment health endpoint exposes a synthetic model probe status (ok means expected structured inference returned; fallback means it did not). This is a readiness check, not a multilingual model benchmark. The ops diagnostics expose process-local inference counts. Voice is disabled unless configured and consented; no actual Twilio call is claimed. Cost per verified delivery remains unavailable until model pricing is configured and a delivery is confirmed.
+
+## Language preference and human handoff
+New regression tests cover manual language lock, auto detection, ambiguous signals, brand restrictions, opt-out, unchanged pending payload, stale confirmation, immediate human handover snapshot and no carrier action during language change. Customer chat responses include an authoritative snapshot; evaluator JSON remains unchanged.
