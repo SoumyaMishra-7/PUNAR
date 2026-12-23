@@ -82,6 +82,22 @@ class PilotTests(unittest.TestCase):
         self.assertIn("Operations token", ops.text)
         self.assertEqual(self.client.get("/api/ops/cases").status_code, 401)
 
+    def test_brand_assets_and_shared_identity(self):
+        logo = self.client.get("/brand-mark.png")
+        self.assertEqual(logo.status_code, 200)
+        self.assertEqual(logo.headers["content-type"], "image/png")
+        self.assertTrue(logo.content.startswith(b"\x89PNG"))
+        css = self.client.get("/brand.css")
+        self.assertEqual(css.status_code, 200)
+        self.assertIn("punar-logo", css.text)
+        home = self.client.get("/")
+        self.assertIn("brand-intro", home.text)
+        for route in ("/", "/ops", "/chat/example"):
+            page = self.client.get(route)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("/brand.css", page.text)
+            self.assertIn("punar-logo", page.text)
+
     def test_exact_api_contract_and_multiturn(self):
         cid = self.start()
         self.send(cid, "Tomorrow")
