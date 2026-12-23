@@ -1,22 +1,45 @@
-# Verification — phase 2
-## Local suite
-Run python -m unittest discover -s tests -v. 26 tests passed during development.
-- HTTP: lost response after carrier commit (same idempotency key), 429 Retry-After, bounded 5xx retries, permanent 400 rejection, pagination.
-- Flow: no writes before confirmation, concurrent confirmation single write, persisted operation retry, STOP during uncertain write, same-customer opt-out on another shipment, tenant separation, one reminder then escalation, no agent write after human takeover, date/slot and address validation.
-- Privacy/model: external request contains allowlisted language features only; no raw identity values; unsupported intent, model timeout, malformed output, no model invocation on sensitive or safety paths; model cannot propose RTO.
-- Storage: encrypted SQLite state. PostgreSQL adapter is implemented but requires deployment smoke test.
-## Supplied sample offline check
-python -m scripts.evaluate /path/to/sample_conversations.jsonl: 300/300 intent labels matched. This is extraction-only, not 100% real customer outcomes or hidden evaluator success. The supplied examples guided implementation; they are not a holdout.
-## Remaining verification
-Live model provider calls require a valid provider key and model ID. Live deployment and Postgres smoke test still required. Test the live evaluator paths for address changes, prepaid, refusal, STOP, invalid pincode and forced response loss; measure latency and successful delivery separately from action resolution.
+# Verification and evidence
 
-## Phase 2 live TMS checks
-Fresh development sandbox shipments: address correction read back expected pincode; refusal read back RTO_CONFIRMED; STOP read back opted_out=true. Prepaid write read back PREPAID_PENDING and PAYMENT_LINK_SENT (not paid); agent now explicitly communicates payment pending. Earlier phase verified reattempt.
+## Reproduce
+```bash
+python -m unittest discover -s tests -v
+python -m scripts.evaluate /path/to/sample_conversations.jsonl
+python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl
+# Dedicated sandbox only: creates five shipments and writes actions.
+python -m scripts.smoke_tms
+```
 
-Full state-machine replay with mock TMS: python -m scripts.evaluate_flow /path/to/sample_conversations.jsonl — 300/300 exact expected actions/fields/behaviours on provided examples, not independent or hidden test accuracy.
+## Recorded pilot replay (23 December 2026)
 
-## Final development rerun
-- 39 tests passed locally; 1 Postgres integration test skipped because no disposable Postgres server was available locally. CI creates an ephemeral Postgres 16 service to run that test.
-- All 300 provided conversations matched expected actions/fields/behavior against the simulated carrier after the final policy changes.
-- Five fresh sandbox cases were created on a dedicated test tenant and exercised via the two exact evaluator HTTP endpoints. Carrier shipment reads verified all five outcomes: reattempt, corrected pincode, PREPAID_PENDING, RTO_CONFIRMED, opted_out=true. No production shipment was used.
-- Frontend script syntax checked with Node. Full browser interaction, real model credential, hosted Postgres/Render and actual consented Twilio call remain to be verified after configuration.
+54 tests run locally: 53 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
+Both intent matching and deterministic full-flow replay matched all 300 supplied examples.
+
+| Language | Passing / total |
+| --- | ---: |
+| English | 94/94 |
+| Hinglish | 88/88 |
+| Hindi | 69/69 |
+| Tamil | 49/49 |
+| Total | 300/300 |
+
+| NDR reason | Passing / total |
+| --- | ---: |
+| Unreachable | 101/101 |
+| Address issue | 70/70 |
+| COD not ready | 37/37 |
+| Refused | 45/45 |
+| Future delivery | 47/47 |
+
+The replay checks expected action, structured fields and behaviour with a simulated carrier and fixed date. Supplied examples informed development; this is not a held-out benchmark, live LLM accuracy or delivery success rate. Raw pilot inputs are deliberately excluded from the public repo.
+
+## Failure coverage
+- Lost response after successful carrier commit, stable idempotency key, 429 Retry-After, pagination, permanent rejection, bounded 5xx retries and persisted reconciliation.
+- Concurrent confirmations (including 12 guided requests), stale revisions, invalid dates, slot and serviceability checks, explicit confirmation.
+- STOP across shipments, tenant isolation, one reminder, human takeover, encrypted state, privacy-filtered model requests, malformed model response and fallback.
+- Optional voice: one consented test attempt for customers who never replied, no repeat on uncertain response, no calls to arbitrary phone numbers.
+- Terminal carrier outcome denominators and unknown cost handling; synthetic provider probe checks a structured result without customer data.
+
+## Live development evidence
+Earlier dedicated sandbox smoke verified all five evaluator flows: reschedule, corrected pincode, prepaid initiation (PREPAID_PENDING, not paid), RTO_CONFIRMED and opted_out=true. A subsequent deployed check verified Tamil guided scheduling and Indian day-first free-text scheduling. These are sandbox actions, not actual deliveries.
+
+The deployment health endpoint exposes a synthetic model probe status (ok means expected structured inference returned; fallback means it did not). This is a readiness check, not a multilingual model benchmark. The ops diagnostics expose process-local inference counts. Voice is disabled unless configured and consented; no actual Twilio call is claimed. Cost per verified delivery remains unavailable until model pricing is configured and a delivery is confirmed.
