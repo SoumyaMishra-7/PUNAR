@@ -1,7 +1,8 @@
 # Submission and walkthrough
 
 - Public repository: https://github.com/SoumyaMishra-7/PUNAR
-- Live console: https://punar-delivery-recovery-8erg.onrender.com/
+- Homepage: https://punar-delivery-recovery-8erg.onrender.com/
+- Live console: https://punar-delivery-recovery-8erg.onrender.com/ops
 - M1: discovery.md; M2: TMS client and failure tests; M3: multilingual agent and guided choices; M4: persisted operation timeline and carrier reconciliation; M5: ops console; M6: safety policy and privacy tests.
 - Evaluator: POST /api/eval/conversations and POST /api/eval/conversations/{id}/messages, enabled by EVAL_ENABLED. Preserve their exact JSON contract; no ops token required for evaluator hooks.
 - G1: reproducible 300-conversation replay and cost metrics with unknown-cost handling. G2: brand config. Bonus: pincode serviceability and native script; optional consented test voice adapter (not a verified live call).
