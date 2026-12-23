@@ -23,7 +23,7 @@ def calculate(cases):
     candidates = [row for row in cases if recovery_candidate(row)]
     verified = [row for row in candidates if row.get("carrier_status")]
     delivered = sum(
-        row.get("carrier_status", "").upper() in DELIVERED_STATES for row in candidates
+        (row.get("carrier_status") or "").upper() in DELIVERED_STATES for row in candidates
     )
     durations = [
         max(0, row["resolved_at"] - row["created"])
@@ -41,8 +41,21 @@ def calculate(cases):
     total_cost = (
         round(sum(costs), 4) if costs and all(x is not None for x in costs) else None
     )
+    terminal = [row for row in cases if (row.get("carrier_status") or "").upper() in DELIVERED_STATES | RETURN_STATES]
+    returns = sum((row.get("carrier_status") or "").upper() in RETURN_STATES for row in terminal)
+    reattempts = [row for row in terminal if any(op["status"] == "success" and op["action"] == "reattempt" for op in row["operations"])]
+    reattempt_delivered = sum((row.get("carrier_status") or "").upper() in DELIVERED_STATES for row in reattempts)
     return {
         "total": len(cases),
+        "terminal_carrier_cases": len(terminal),
+        "observed_terminal_rto_percent": round(100 * returns / len(terminal), 1) if terminal else None,
+        "terminal_reattempt_cases": len(reattempts),
+        "observed_terminal_reattempt_success_percent": round(100 * reattempt_delivered / len(reattempts), 1) if reattempts else None,
+        "potential_freight_savings_range_inr": [150 * len(candidates), 200 * len(candidates)],
+        "verified_delivery_freight_equivalent_range_inr": [150 * delivered, 200 * delivered],
+        "cost_known_cases": sum(x is not None for x in costs),
+        "voice_attempted": sum(bool(row.get("voice_attempted")) for row in cases),
+        "voice_queued": sum(row.get("voice_result") == "queued" for row in cases),
         "contacted": contacted,
         "resolved": len(resolved),
         "pending": sum(row["status"] == "PENDING_WRITE" for row in cases),
