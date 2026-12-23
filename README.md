@@ -4,7 +4,7 @@
 
 PUNAR turns failed cash-on-delivery attempts into customer conversations, validates explicit customer decisions, and writes the outcome back to the existing carrier TMS. Operations can monitor cases, take over a conversation, and verify actual delivery status.
 
-[Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
+[Live console](https://punar-delivery-recovery-8erg.onrender.com/) · [Submission checklist](docs/submission.md) · [Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
@@ -28,7 +28,7 @@ The supplied 2,000 events contain 757 unreachable, 462 address issues, 270 futur
 | Customer channel | Responsive, WhatsApp-style web chat with explicit opt-out; capability URL |
 | Operations | Live refresh, search/filter/pagination, chat timeline, takeover, human reply, resume, carrier-status check, create sandbox NDR |
 | Policy | Brand-specific allowed actions, languages and greeting tone |
-| Metrics | Contacted, resolved, pending writes, escalation, median/average resolution, verified delivery proxy; optional tracked model cost |
+| Metrics | Contacted, resolved, pending writes, escalation, median/average resolution, verified delivery proxy, terminal RTO and reattempt success, potential freight exposure, cost coverage and provider diagnostics |
 | Evaluation | Exact evaluator routes; offline intent and complete conversation replay; automated tests |
 | Optional bonus | Pincode serviceability; native Hindi/Tamil; opt-in outbound Twilio **test** call to a verified number |
 
@@ -148,9 +148,9 @@ python -m scripts.smoke_tms
 
 | Check | Recorded development result |
 | --- | --- |
-| Automated tests | 39 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
+| Automated tests | 53 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
 | Supplied intent labels | 300/300 matches |
-| Supplied state-machine replay | 300/300 against simulated TMS, fixed Monday date |
+| Supplied state-machine replay | 300/300 against simulated TMS (EN 94, Hinglish 88, HI 69, TA 49) |
 | Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
 
 The supplied examples informed implementation — they are not independent test data, and these results are not a hidden-test score or a production success rate. See [testing notes](docs/testing.md) for evidence and limitations.
@@ -158,6 +158,10 @@ The supplied examples informed implementation — they are not independent test 
 ## Deploy
 
 [Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates encryption and operations secrets. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
+
+## Operator evidence
+
+The impact panel reports RTO and reattempt success only among carrier-terminal cases. INR 150–200 per recovery candidate is potential freight exposure, not realized savings. The diagnostic panel reports provider probe status, process-local request counts and voice configuration. Unknown costs/denominators remain unavailable rather than fabricated.
 
 ## Repository map
 
@@ -180,7 +184,7 @@ render.yaml    Reproducible free-tier deployment blueprint
 
 ## Scope and limitations
 
-- Model provider, managed Postgres and optional voice require live configuration/verification. The web chat is the pilot channel, not an actual WhatsApp integration.
+- The health endpoint reports a synthetic provider readiness probe; actual voice requires separate credentials, consent and verification. The web chat is the pilot channel, not an actual WhatsApp integration.
 - Shipment recovery is a carrier-confirmed action, not proof of successful delivery. Verified rescue uses observed delivered status among recovery candidates, not causal RTO reduction. Cost metric includes only configured/model-tracked costs.
 - Deployment uses a single worker and a privileged pilot ops token; production needs full identity, tenant RBAC, consent management, retention controls, durable queues, distributed rate limits, and monitored SLOs. No refunds, discounts, real payment handling or unconsented outbound calls.
 - A customer chat URL is a high-entropy capability. Treat it as confidential; a production implementation should verify recipient identity.
