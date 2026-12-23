@@ -176,6 +176,8 @@ punar/
   policy.py    Per-brand policy configuration
   metrics.py   Outcome and cost metrics
   voice.py     Optional consented sandbox voice fallback
+  brand.css    Shared brand identity and animated logo intro
+  brand-mark.b64  Original recovery-loop parcel logo (PNG source)
   home.html    Public landing page and interactive simulated demo
   index.html   Operations console at /ops
   chat.html    Customer web chat
