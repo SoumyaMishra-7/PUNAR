@@ -1046,7 +1046,12 @@ def chat_send(cid: str, data: Text):
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return Path(__file__).with_name("index.html").read_text()
+    return HTMLResponse(Path(__file__).with_name("home.html").read_text(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/ops", response_class=HTMLResponse)
+def ops_ui():
+    return HTMLResponse(Path(__file__).with_name("index.html").read_text(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/chat/{cid}", response_class=HTMLResponse)
