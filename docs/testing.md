@@ -11,7 +11,7 @@ python -m scripts.smoke_tms
 
 ## Recorded pilot replay (23 December 2026)
 
-58 tests run locally: 57 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
+62 tests run locally: 61 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
 Both intent matching and deterministic full-flow replay matched all 300 supplied examples.
 
 | Language | Passing / total |
@@ -46,3 +46,6 @@ The deployment health endpoint exposes a synthetic model probe status (ok means 
 
 ## Language preference and human handoff
 New regression tests cover manual language lock, auto detection, ambiguous signals, brand restrictions, opt-out, unchanged pending payload, stale confirmation, immediate human handover snapshot and no carrier action during language change. Customer chat responses include an authoritative snapshot; evaluator JSON remains unchanged.
+
+## Final operational hardening
+Regression coverage: tenant-scoped background read-back, cooldown on failed reads, terminal-only verified-rescue denominator, customer reply rate, p95 resolution, compact queue access and preservation of selected history. No read-back performs a carrier mutation.
