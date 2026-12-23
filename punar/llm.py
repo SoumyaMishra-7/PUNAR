@@ -5,11 +5,44 @@ messages, customer names, addresses, shipment identifiers, keys, or conversation
 An LLM cannot confirm or execute a shipment operation.
 """
 
-import os, json, re, unicodedata
+import os, json, re, unicodedata, time, logging
+from collections import Counter
+from threading import Lock
 from datetime import timedelta
 from contextvars import ContextVar
 
 _usage = ContextVar("llm_usage", default=None)
+_stats = Counter()
+_stats_lock = Lock()
+_probe = {"status": "not_checked", "checked_at": None}
+log = logging.getLogger("punar.llm")
+
+
+def diagnostics():
+    with _stats_lock:
+        return {"probe": dict(_probe), "requests": dict(_stats)}
+
+
+def count(result):
+    with _stats_lock:
+        _stats[result] += 1
+
+
+def probe():
+    """One small synthetic request per configured process. No customer data."""
+    if not enabled():
+        status = "disabled"
+    else:
+        try:
+            decision, result = interpret("Please deliver tomorrow evening", "CUSTOMER_NOT_REACHABLE", "en")
+            status = ("ok" if decision and decision.intent == "reattempt" and decision.day_offset == 1 and decision.slot == "evening" else "unexpected_result") if result == "ok" else result
+            take_usage()
+        except Exception:
+            status = "fallback"
+    with _stats_lock:
+        _probe.update(status=status, checked_at=time.time())
+    log.info("llm_probe %s", status)
+
 
 
 def take_usage():
@@ -132,6 +165,7 @@ def interpret(text, reason, lang):
     }
     try:
         # Don't retry provider failures in the customer request; deterministic fallback.
+        count("attempted")
         r = httpx.post(
             url,
             headers={"Authorization": "Bearer " + key},
@@ -146,6 +180,8 @@ def interpret(text, reason, lang):
             },
             timeout=8,
         )
+        if r.status_code >= 400:
+            count("http_" + str(r.status_code))
         r.raise_for_status()
         response = r.json()
         usage = response.get("usage", {})
@@ -158,6 +194,7 @@ def interpret(text, reason, lang):
         d = Decision.model_validate_json(response["choices"][0]["message"]["content"])
         if d.day_offset is not None and not 0 <= d.day_offset <= 3:
             return None, "invalid"
+        count("succeeded")
         return d, "ok"
     except (
         httpx.HTTPError,
@@ -167,6 +204,7 @@ def interpret(text, reason, lang):
         IndexError,
         TypeError,
     ):
+        count("fallback")
         return None, "fallback"
 
 
