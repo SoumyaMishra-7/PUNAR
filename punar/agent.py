@@ -1,7 +1,7 @@
 """Deterministic multilingual policy engine; no customer data leaves for an LLM."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 
@@ -19,7 +19,7 @@ def language(text, prior="en"):
         text.lower(),
     ):
         return "hinglish"
-    return prior if len(text.split()) < 3 else "en"
+    return prior if len(text.split()) < 3 or re.search(r"\d", text) else "en"
 
 
 def has(t, words):
@@ -29,11 +29,43 @@ def has(t, words):
 def affirmative(t):
     return bool(
         re.fullmatch(
-            r"(yes|yes[ ,]+(correct|please|confirm|do it)|ok(?:ay)?|confirm(?:ed)?|sure|haan(?: sahi hai| kar do| please)?|ha(?:n)?|theek hai|हाँ(?:[, ]+सही है)?|हां|जी हाँ|ஆம்(?:[, ]+சரி)?|சரி)[.!। ]*",
+            r"(yes|yes[ ,]+(correct|please|confirm|do it)|ok(?:ay)?|confirm(?:ed)?|sure|haan(?:[ ,]+(?:sahi hai|kar do|please|confirm))?|ha(?:n)?|theek hai|हाँ(?:[, ]+सही है)?|हां|जी हाँ|ஆம்(?:[, ]+சரி)?|சரி)[.!। ]*",
             t.strip(),
             re.I,
         )
     )
+
+
+MONTHS = {name: i for i, name in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july",
+     "august", "september", "october", "november", "december"), 1)}
+MONTHS.update({name[:3]: i for name, i in MONTHS.copy().items()})
+MONTHS["sept"] = 9
+
+
+def explicit_date(text):
+    """Indian day-first dates, ISO dates and English month names. Invalid is not absent."""
+    iso = re.search(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)", text)
+    numeric = re.search(r"(?<![\d/-])(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{4}|\d{2}))?(?!\d|[/.\-]\d)", text)
+    named = re.search(r"(?<!\w)(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(MONTHS) + r")(?:\s*,?\s*(\d{4}|\d{2}))?(?!\w)", text.lower())
+    if not any((iso, numeric, named)):
+        return False, None
+    try:
+        if iso:
+            y, m, d = map(int, iso.groups())
+        else:
+            d, m, y = (numeric or named).groups()
+            d = int(d)
+            m = MONTHS[m] if named and not numeric else int(m)
+            y = int(y) if y else today().year
+            if y < 100:
+                y += 2000
+            # A year-less January date in late December can refer to next year.
+            if not (numeric or named).group(3) and date(y, m, d) < today() and today().month == 12 and m == 1:
+                y += 1
+        return True, date(y, m, d).isoformat()
+    except (ValueError, TypeError):
+        return True, None
 
 
 def extract(text, reason, pending=None, city=""):
@@ -152,7 +184,7 @@ def extract(text, reason, pending=None, city=""):
     slot = None
     if has(t, "morning|subah|सुबह|காலை"):
         slot = "morning"
-    elif has(t, "afternoon|dopahar|दोपहर|மதியம்"):
+    elif has(t, "afternoon|noon|dopahar|दोपहर|மதியம்"):
         slot = "afternoon"
     elif has(t, "evening|shaam|sham|शाम|மாலை"):
         slot = "evening"
@@ -166,9 +198,9 @@ def extract(text, reason, pending=None, city=""):
         if day is not None
         else prev.get("date")
     )
-    explicit = re.search(r"\b\d{4}-\d{2}-\d{2}\b", t)
+    explicit, parsed = explicit_date(t)
     if explicit:
-        date = explicit.group()
+        date = parsed
     slot = slot or prev.get("slot")
     if not (
         day is not None
@@ -179,7 +211,7 @@ def extract(text, reason, pending=None, city=""):
         )
     ):
         return "ask_slot", {}
-    if date or slot:
+    if date or slot or explicit:
         return "reattempt", {
             "date": date,
             "slot": slot,
@@ -271,5 +303,7 @@ def opening(reason, lang):
             "ADDRESS_ISSUE": "start_address",
             "COD_NOT_READY": "start_cod",
             "CUSTOMER_REFUSED": "start_refused",
+            "NOT_ORDERED": "start_refused",
+            "CUSTOMER_NOT_ORDERED": "start_refused",
         }.get(reason, "start_slot"),
     )
