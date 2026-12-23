@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from typing import Literal
 from .policy import brand_policy
-from .metrics import calculate, recovery_candidate
+from .metrics import calculate, recovery_candidate, TERMINAL_STATES
 from . import voice
 from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
 from .agent import extract, explicit_date, detect_language, opening, say, today
@@ -19,7 +19,7 @@ DB = os.getenv("PUNAR_DB", "punar.db")
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 PG_POOL = None
 logger = logging.getLogger("punar")
-worker_state = {"poll": "not_started", "sweep": "not_started"}
+worker_state = {"poll": "not_started", "sweep": "not_started", "carrier": "not_started"}
 KEY = os.getenv("DATA_KEY")
 
 
@@ -639,11 +639,74 @@ def poll():
         stop.wait(60)
 
 
+def check_carrier(c, source):
+    """Read only; never converts an uncertain action into a successful write."""
+    t = with_tms(c["key"])
+    try:
+        shipment = t.shipment(c["awb"])
+        status = shipment.get("status")
+        if not isinstance(status, str) or not status:
+            raise TMSFailure("Carrier status unavailable")
+        c["carrier_status"] = status
+        c["carrier_checked_at"] = time.time()
+        audit(c, "carrier_status_checked", status=status, source=source)
+        save(c)
+        return status
+    finally:
+        t.close()
+
+
+def reconcile_carrier_once(key, limit=5, interval=1800):
+    """Bounded background read-back for the configured ops tenant only."""
+    now = time.time()
+    def eligible(c):
+        return (c["key"] == key and recovery_candidate(c)
+                and c["status"] == "RESOLVED"
+                and (c.get("carrier_status") or "").upper() not in TERMINAL_STATES
+                and now - max(c.get("carrier_checked_at") or 0, c.get("carrier_check_attempt_at") or 0) >= interval)
+    due = sorted((c for c in all_cases() if eligible(c)),
+                 key=lambda c: max(c.get("carrier_checked_at") or 0, c.get("carrier_check_attempt_at") or 0))
+    checked = failed = 0
+    for snapshot in due[:limit]:
+        if stop.is_set():
+            break
+        with case_lock(snapshot):
+            c = load(snapshot["id"])
+            if not eligible(c):
+                continue
+            c["carrier_check_attempt_at"] = time.time()
+            save(c)
+            try:
+                check_carrier(c, "background")
+                checked += 1
+            except TMSFailure:
+                failed += 1
+                audit(c, "carrier_check_failed", source="background")
+                save(c)
+    return checked, failed
+
+
+def carrier_worker():
+    key = os.getenv("TMS_API_KEY")
+    if not key:
+        worker_state["carrier"] = "disabled"
+        return
+    # Let initial ingestion proceed first; share the existing TMS limiter.
+    worker_state["carrier"] = "waiting"
+    while not stop.wait(120):
+        try:
+            _, failed = reconcile_carrier_once(key)
+            worker_state["carrier"] = "degraded" if failed else "ok"
+        except Exception:
+            worker_state["carrier"] = "error"
+            logger.warning("carrier_reconcile_failed")
+
+
 @asynccontextmanager
 async def lifespan(app):
     initialize()
     stop.clear()
-    for target in (sweep, poll):
+    for target in (sweep, poll, carrier_worker):
         threading.Thread(target=target, daemon=True).start()
     if llm_enabled() and KEY and DATABASE_URL:
         threading.Thread(target=llm_probe, daemon=True).start()
@@ -724,8 +787,8 @@ def eval_message(cid: str, data: Text):
     return handle(cid, data.text[:4000])
 
 
-def public(c):
-    return {
+def public(c, summary=False):
+    result = {
         **{
             k: c[k]
             for k in (
@@ -743,17 +806,22 @@ def public(c):
         },
         "carrier_status": c.get("carrier_status"),
         "resolved_at": c.get("resolved_at"),
+        "carrier_checked_at": c.get("carrier_checked_at"),
         "operation_status": [
             {"action": o["action"], "status": o["status"]} for o in c["operations"]
         ],
     }
+    if summary:
+        result.pop("messages", None)
+        result.pop("timeline", None)
+    return result
 
 
 @app.get("/api/ops/cases", dependencies=[Depends(ops_auth)])
-def cases():
-    # The configured sandbox tenant is the operator's data boundary.
+def cases(summary: bool = False, selected: str = ""):
+    # Keep the original response for API callers; the console requests compact rows.
     cs = ops_cases()
-    return {"cases": [public(c) for c in cs], "metrics": calculate(cs)}
+    return {"cases": [public(c, summary=summary and c["id"] != selected) for c in cs], "metrics": calculate(cs)}
 
 
 def ops_cases():
@@ -838,18 +906,10 @@ def refresh_carrier(cid: str):
     c = ops_case(cid)
     with case_lock(c):
         c = ops_case(cid)
-        t = with_tms(c["key"])
         try:
-            shipment = t.shipment(c["awb"])
-            c["carrier_status"] = shipment.get("status")
-            c["carrier_checked_at"] = time.time()
-            audit(c, "carrier_status_checked", status=c["carrier_status"])
-            save(c)
-            return {"carrier_status": c["carrier_status"]}
+            return {"carrier_status": check_carrier(c, "operator")}
         except TMSFailure:
             raise HTTPException(502, "Carrier status unavailable")
-        finally:
-            t.close()
 
 
 @app.post("/api/ops/{cid}/takeover", dependencies=[Depends(ops_auth)])
