@@ -53,6 +53,19 @@ LABELS = {
         "back": "பின்செல்", "choose": "விருப்பத்தைத் தேர்ந்தெடுக்கவும் அல்லது செய்தி எழுதவும்",
     },
 }
+LANGUAGE_NAMES = {"en": "English", "hi": "हिन्दी", "hinglish": "Hinglish", "ta": "தமிழ்"}
+STATUS_LABELS = {
+    "en": {"HUMAN": "Human support", "CONTACTED": "Awaiting reply", "AWAITING_CONFIRMATION": "Awaiting confirmation", "PENDING_WRITE": "Carrier pending", "RESOLVED": "Resolved", "CLOSED": "Closed", "OPTED_OUT": "Opted out"},
+    "hinglish": {"HUMAN": "Support team", "CONTACTED": "Reply ka wait", "AWAITING_CONFIRMATION": "Confirmation ka wait", "PENDING_WRITE": "Carrier pending", "RESOLVED": "Ho gaya", "CLOSED": "Band", "OPTED_OUT": "Messages band"},
+    "hi": {"HUMAN": "मानव सहायता", "CONTACTED": "उत्तर की प्रतीक्षा", "AWAITING_CONFIRMATION": "पुष्टि की प्रतीक्षा", "PENDING_WRITE": "कैरियर की पुष्टि बाकी", "RESOLVED": "पूरा हुआ", "CLOSED": "बंद", "OPTED_OUT": "संदेश बंद"},
+    "ta": {"HUMAN": "மனித உதவி", "CONTACTED": "பதிலுக்காக காத்திருக்கிறது", "AWAITING_CONFIRMATION": "உறுதிக்காக காத்திருக்கிறது", "PENDING_WRITE": "நிறுவன உறுதி நிலுவை", "RESOLVED": "நிறைவடைந்தது", "CLOSED": "முடிந்தது", "OPTED_OUT": "செய்திகள் நிறுத்தப்பட்டன"},
+}
+LANGUAGE_HINT = {
+    "en": "Not sure which language you prefer? Choose above.",
+    "hinglish": "Apni pasand ki language upar chunein.",
+    "hi": "कृपया ऊपर अपनी पसंद की भाषा चुनें।",
+    "ta": "மேலே உங்கள் விருப்ப மொழியைத் தேர்வு செய்யுங்கள்.",
+}
 ACTION = {"schedule": "reattempt", "address": "address", "payment": "payment-mode", "return": "rto"}
 SLOTS = ("morning", "afternoon", "evening")
 REASON_ORDER = {
@@ -80,6 +93,11 @@ def choices(c, day):
     draft = pending.get("payload", {}) if pending.get("action") == "reattempt" else {}
     return {
         "language": c["lang"], "labels": labels,
+        "language_options": [{"id": k, "label": v} for k, v in LANGUAGE_NAMES.items() if k in brand_policy(c["brand"])["languages"]],
+        "language_source": c.get("language_source", "auto"),
+        "language_uncertain": c.get("language_uncertain", False),
+        "language_hint": LANGUAGE_HINT[c["lang"]],
+        "status_label": STATUS_LABELS[c["lang"]].get(status, status),
         "buttons": [{"id": i, "label": labels[i]} for i in ids],
         "dates": dates, "slots": [{"id": s, "label": labels[s]} for s in SLOTS],
         "draft": {"date": draft.get("date"), "slot": draft.get("slot")},
