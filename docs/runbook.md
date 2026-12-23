@@ -25,3 +25,6 @@ Acknowledge the customer's and ops team's inconvenience. Inspect the original me
 
 ## Week-one measurement
 Input: eligible NDR count by reason/brand/language. Process: time to first contact, responses, median resolution, human escalation and opt-out compliance. Reliability: TMS rate-limit/server errors, uncertain writes, duplicate operations (target zero), retry latency. Outcome: actual delivery after reattempt, RTO rate versus comparable baseline, tracked model/provider cost per verified delivery. Use the client targets in discovery, not invented pilot results.
+
+### Final pilot diagnostics
+Open the live console, authenticate with the ops token, and inspect Pilot impact and System diagnostics. GET /health reports a synthetic model probe: ok means expected structured inference returned; fallback/not_checked is not a successful inference claim. Process-local counts reset on restart. For actual voice testing, use only a consented verified test number, explicitly configure the documented Twilio variables and enable voice; otherwise leave it disabled. Confirm provider acceptance separately from actual call completion.
