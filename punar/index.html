@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>PUNAR · Recovery operations</title>
+<link rel="icon" type="image/png" href="/brand-mark.png?v=1"><link rel="stylesheet" href="/brand.css?v=1">
 <style>
 :root{--ink:#182e2a;--muted:#70817a;--bg:#f3f5f1;--panel:#fff;--line:#e2e8e1;--green:#0d684c;--dark:#173d34;--lime:#d8f2bb;--amber:#b46a0a}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,sans-serif}
@@ -17,10 +18,36 @@ main{max-width:1450px;margin:auto;padding:30px 4%}h1{font-size:30px;margin:0;let
 .bottom{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.bottom .body{padding:15px 18px}.barrow{display:grid;grid-template-columns:130px 1fr 35px;align-items:center;gap:10px;margin:9px 0;font-size:12px}.bar{height:7px;background:#e9efe8;border-radius:20px;overflow:hidden}.bar i{height:100%;display:block;background:#69a480;border-radius:20px}.notice{padding:12px;border-radius:9px;background:#f7f5e9;color:#806b36;font-size:12px;line-height:1.5}.empty{padding:35px;text-align:center;color:var(--muted)}#error{color:#a2382a;min-height:20px}#demoForm{display:flex;gap:8px;flex-wrap:wrap}#demoForm select{flex:1}footer{color:var(--muted);font-size:11px;margin-top:20px} [hidden]{display:none!important}
 @media(max-width:1050px){.metrics{grid-template-columns:repeat(3,1fr)}.layout{grid-template-columns:1fr}.bottom{grid-template-columns:1fr}}
 @media(max-width:640px){header{flex-wrap:wrap;gap:8px}.header-right{width:100%;flex-wrap:wrap}.heading{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:1fr 1fr}.filters{grid-template-columns:1fr}.metric b{font-size:25px}main{padding:20px 3%}.section-head{flex-wrap:wrap}}
+
+/* PUNAR operational design system */
+:root{--ink:#192c24;--muted:#586e60;--bg:#f4f5ee;--panel:#fffefa;--line:#dfe6da;--green:#205940;--dark:#122820;--lime:#d7f2b5;--amber:#9f621f}
+body{font-family:var(--brand-font);background:radial-gradient(ellipse 43% 35% at 84% 0%,#f0d9ca46,transparent),radial-gradient(ellipse 45% 35% at 0% 0%,#d7e9c362,transparent),var(--bg)}
+header{min-height:78px;padding:12px max(3%,calc((100% - 1450px)/2 + 32px));background:var(--pine);box-shadow:0 3px 16px #14271e19;position:sticky;top:0;z-index:10}
+header .punar-wordmark{font-size:29px}
+header .punar-wordmark small{font-size:9px;color:#b6c8b5}
+header .punar-logo{width:44px;height:44px}
+.header-right{gap:12px}.header-right input{background:#203b2e;border-color:#43614e;border-radius:9px;width:205px}.header-right button{background:var(--lime);color:#14271b;box-shadow:none}.statusdot{background:#ffb08c}
+main{padding-top:32px;padding-bottom:35px}.heading{margin-bottom:25px;gap:22px}.heading h1{font-size:clamp(30px,3vw,42px);font-weight:650;letter-spacing:-.055em}.heading .sub{font-size:14px;line-height:1.6;color:var(--muted)}.heading>div:last-child{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button,.btn{border-radius:9px;transition:background .16s,box-shadow .16s,transform .16s;box-shadow:0 2px 3px #0e2d2010}
+button:not(:disabled):hover,.btn:hover{filter:brightness(.96);transform:translateY(-1px)}
+button:disabled{box-shadow:none}
+input,select{border-color:#cbd6c8;background:#fff;border-radius:9px}
+.secondary{background:#eef3e8;color:#284e36}.pill{background:#edf3e7;color:#2e5e3c;border:1px solid #d9e4d3;font-weight:650}
+.metrics{gap:15px}.metric{position:relative;border-radius:15px;padding:18px 17px;box-shadow:0 5px 18px #203b2207;overflow:hidden;background:var(--panel)}
+#metrics .metric:before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:#b4cfa8}
+#metrics .metric:nth-child(2):before{background:#80b68c}#metrics .metric:nth-child(3):before{background:#f4b691}#metrics .metric:nth-child(4):before{background:#b6a6c7}#metrics .metric:nth-child(5):before{background:#93ba77}
+.metric b{font-size:34px;font-weight:680;letter-spacing:-.07em;line-height:1.2;margin:10px 0 7px;overflow-wrap:anywhere}.metric small{font-weight:600;font-size:12px}.metric em{font-size:11px;display:block;line-height:1.4}
+.layout,.bottom{gap:18px;margin-top:18px}section{border-radius:16px;box-shadow:0 7px 24px #16321f08;overflow:hidden}.section-head{padding:18px 20px;background:linear-gradient(120deg,#fffefa,#f8faf4);min-height:59px}.section-head h2{font-size:17px;letter-spacing:-.03em;font-weight:650}
+.filters{padding:15px 18px;background:#fffefa}.queue th{font-size:10px;background:#f0f4eb;color:#59705f;letter-spacing:.055em}.queue td{padding:13px 14px}.queue tr:hover td,.queue tr.active td{background:#eff5e9}.queue td button{box-shadow:none;color:#205940}.badge{border-radius:99px;padding:5px 8px;letter-spacing:.01em}.badge.HUMAN,.badge.PENDING_WRITE{background:#fff0df;color:#8b4e1c}.badge.CONTACTED{background:#eef0e9;color:#546455}.badge.RESOLVED{background:#def1d5;color:#205940}.badge.AWAITING_CONFIRMATION{background:#e9e5f4;color:#664f85}
+.details{padding:18px 20px}.conversation{background:linear-gradient(130deg,#f0f4ea,#edf1e9);border:1px solid #e0e9dc;height:260px}.bubble{border:1px solid #e6e9df;padding:12px 14px;background:#fff}.bubble.customer{background:#daeccd;border-color:#d0e4c4}.bubble small{color:#5d7163}
+.timeline{max-height:190px}.tline{position:relative;border-left:2px solid #c9dcc3;padding:7px 0 12px 13px}.tline:before{content:"";width:7px;height:7px;border-radius:50%;background:#8ab485;position:absolute;left:-4.5px;top:11px}.tline small{color:#6e8071}
+#impact,#diagnostics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}.facts .metric{box-shadow:none;background:#f8faf4;padding:13px}.facts .metric b{font-size:21px;letter-spacing:-.04em;line-height:1.25}.facts .metric em{font-size:11px}.empty{color:#617565;padding:42px 20px;line-height:1.6}.notice{background:#f8efe2;color:#715129;border:1px solid #efdfcb}#error:empty{display:none}#error:not(:empty){background:#fff1e9;padding:10px 14px;border-radius:8px;border:1px solid #efd3c2}
+footer{color:#5e7262;padding:12px 0}
+@media(max-width:640px){header{position:static;padding:12px 4%}.header-right input{width:min(100%,192px);flex:1}.header-right{gap:7px}.heading .sub{font-size:13px}.metrics{gap:9px}.metric{padding:13px}.metric b{font-size:27px}.facts .metric b{font-size:17px}.filters{padding:12px}.section-head{padding:14px}.details{padding:13px}.bottom .body{padding:13px}.header-right #connection{font-size:12px}}
 </style>
 </head>
 <body>
-<header><a class="brand" href="/" style="color:inherit;text-decoration:none"><div class="mark">↻</div>PUNAR</a><div class="header-right"><span id="connection"><i class="statusdot"></i>Disconnected</span><input id="token" type="password" placeholder="Operations token" aria-label="Operations token"><button id="connect">Connect</button></div></header>
+<header><a class="punar-lockup" href="/" aria-label="PUNAR homepage"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#d7f2b5">.</span><small>Operations</small></span></a><div class="header-right"><span id="connection"><i class="statusdot"></i>Disconnected</span><input id="token" type="password" placeholder="Operations token" aria-label="Operations token"><button id="connect">Connect</button></div></header>
 <main>
 <div class="heading"><div><h1>Delivery recovery</h1><p class="sub">Manage failed delivery attempts, customer conversations and carrier actions.</p></div><div><span id="llm" class="pill">Agent status unavailable</span> <button id="refresh" class="secondary">Refresh</button></div></div>
 <div class="metrics" id="metrics"><div class="metric"><small>Contacted</small><b>—</b></div><div class="metric"><small>Resolved</small><b>—</b></div><div class="metric"><small>Human queue</small><b>—</b></div><div class="metric"><small>Median resolution</small><b>—</b></div><div class="metric"><small>Verified rescue</small><b>—</b></div></div>
