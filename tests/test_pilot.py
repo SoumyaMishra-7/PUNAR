@@ -166,6 +166,58 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(d["verified_deliveries"], 1)
         self.assertEqual(d["verified_rescue_percent"], 100)
 
+    def test_compact_queue_only_includes_selected_history(self):
+        a = self.start()
+        b = main.start({**self.event, "ndr_id": "NDR-2", "awb": "AWB-2"}, "tenant")["id"]
+        foreign = self.start("other-tenant")
+        d = self.client.get("/api/ops/cases", params={"summary": "true", "selected": a}, headers=self.headers).json()
+        rows = {c["id"]: c for c in d["cases"]}
+        self.assertEqual(set(rows), {a, b})
+        self.assertNotIn(foreign, rows)
+        self.assertIn("messages", rows[a])
+        self.assertIn("timeline", rows[a])
+        self.assertNotIn("messages", rows[b])
+        self.assertNotIn("timeline", rows[b])
+        self.assertEqual(d["metrics"]["total"], 2)
+
+    def test_background_reconciliation_reads_only_own_tenant_due_candidates(self):
+        cid = self.start()
+        self.send(cid, "Tomorrow evening")
+        self.send(cid, "Yes")
+        c = main.load(cid)
+        c["carrier_checked_at"] = 0
+        main.save(c)
+        foreign = self.start("other-tenant")
+        other = main.load(foreign)
+        other["status"] = "RESOLVED"
+        other["operations"] = [{"status": "success", "action": "reattempt"}]
+        main.save(other)
+        self.tms.shipment.reset_mock()
+        self.tms.write.reset_mock()
+        self.tms.shipment.return_value = {"status": "DELIVERED"}
+        self.assertEqual(main.reconcile_carrier_once("tenant"), (1, 0))
+        self.assertEqual(main.load(cid)["carrier_status"], "DELIVERED")
+        self.assertEqual(main.load(cid)["timeline"][-1]["source"], "background")
+        self.assertEqual(main.reconcile_carrier_once("tenant"), (0, 0))
+        self.tms.shipment.assert_called_once()
+        self.tms.write.assert_not_called()
+        self.assertNotEqual(main.load(foreign).get("carrier_status"), "DELIVERED")
+
+    def test_background_read_failure_cools_down_without_changing_resolution(self):
+        cid = self.start()
+        self.send(cid, "Tomorrow evening")
+        self.send(cid, "Yes")
+        c = main.load(cid)
+        c["carrier_checked_at"] = 0
+        main.save(c)
+        self.tms.shipment.side_effect = main.TMSFailure("temporary")
+        self.tms.shipment.reset_mock()
+        self.assertEqual(main.reconcile_carrier_once("tenant"), (0, 1))
+        self.assertEqual(main.reconcile_carrier_once("tenant"), (0, 0))
+        self.tms.shipment.assert_called_once()
+        self.assertEqual(main.load(cid)["status"], "RESOLVED")
+        self.assertEqual(main.load(cid)["carrier_status"], "REATTEMPT_SCHEDULED")
+
     def test_demo_creation_requires_ops(self):
         self.tms.request.return_value = {
             **self.event,
