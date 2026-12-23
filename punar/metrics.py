@@ -2,10 +2,12 @@
 
 from collections import Counter
 from statistics import median
+from math import ceil
 
 RECOVERY_ACTIONS = {"reattempt", "address", "payment-mode"}
 DELIVERED_STATES = {"DELIVERED", "DELIVERY_SUCCESS", "DELIVERY_COMPLETED"}
 RETURN_STATES = {"RTO", "RTO_CONFIRMED", "RTO_DELIVERED", "RETURNED"}
+TERMINAL_STATES = DELIVERED_STATES | RETURN_STATES
 
 
 def recovery_candidate(case):
@@ -21,7 +23,8 @@ def calculate(cases):
     )
     resolved = [row for row in cases if row["status"] == "RESOLVED"]
     candidates = [row for row in cases if recovery_candidate(row)]
-    verified = [row for row in candidates if row.get("carrier_status")]
+    verified = [row for row in candidates if (row.get("carrier_status") or "").upper() in TERMINAL_STATES]
+    replied = sum(any(m["sender"] == "customer" for m in row["messages"]) for row in cases if any(m["sender"] == "agent" for m in row["messages"]))
     delivered = sum(
         (row.get("carrier_status") or "").upper() in DELIVERED_STATES for row in candidates
     )
@@ -41,7 +44,7 @@ def calculate(cases):
     total_cost = (
         round(sum(costs), 4) if costs and all(x is not None for x in costs) else None
     )
-    terminal = [row for row in cases if (row.get("carrier_status") or "").upper() in DELIVERED_STATES | RETURN_STATES]
+    terminal = [row for row in cases if (row.get("carrier_status") or "").upper() in TERMINAL_STATES]
     returns = sum((row.get("carrier_status") or "").upper() in RETURN_STATES for row in terminal)
     reattempts = [row for row in terminal if any(op["status"] == "success" and op["action"] == "reattempt" for op in row["operations"])]
     reattempt_delivered = sum((row.get("carrier_status") or "").upper() in DELIVERED_STATES for row in reattempts)
@@ -57,6 +60,9 @@ def calculate(cases):
         "voice_attempted": sum(bool(row.get("voice_attempted")) for row in cases),
         "voice_queued": sum(row.get("voice_result") == "queued" for row in cases),
         "contacted": contacted,
+        "customer_replied": replied,
+        "customer_reply_percent": round(100 * replied / contacted, 1) if contacted else None,
+        "p95_resolution_seconds": round(sorted(durations)[ceil(0.95 * len(durations))-1]) if durations else None,
         "resolved": len(resolved),
         "pending": sum(row["status"] == "PENDING_WRITE" for row in cases),
         "human": sum(row["status"] == "HUMAN" for row in cases),
@@ -67,6 +73,7 @@ def calculate(cases):
         "median_resolution_seconds": round(median(durations)) if durations else None,
         "recovery_candidates": len(candidates),
         "verified_candidates": len(verified),
+        "awaiting_terminal_status": len(candidates) - len(verified),
         "verified_deliveries": delivered,
         "verified_rescue_percent": (
             round(100 * delivered / len(candidates), 1)
