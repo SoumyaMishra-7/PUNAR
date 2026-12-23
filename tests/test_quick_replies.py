@@ -137,6 +137,65 @@ class QuickReplies(unittest.TestCase):
         self.assertEqual(results.count(409), 11)
         self.tms.write.assert_called_once()
 
+    def switch(self, cid, lang, revision=None):
+        return self.client.post(f"/api/chat/{cid}/language", json={
+            "language": lang, "revision": revision or self.controls(cid)["revision"]})
+
+    def test_language_switch_preserves_pending_confirmation(self):
+        cid = self.start()
+        self.choice(cid, "schedule", date="2026-12-24", slot="evening")
+        before = main.load(cid)["pending"]
+        previous_revision = self.controls(cid)["revision"]
+        r = self.switch(cid, "ta")
+        self.assertEqual(r.status_code, 200)
+        snap = r.json()["conversation"]
+        self.assertEqual(snap["controls"]["language"], "ta")
+        self.assertEqual(snap["controls"]["language_source"], "manual")
+        self.assertIn("மாலை", snap["messages"][-1]["text"])
+        self.assertEqual(main.load(cid)["pending"], before)
+        self.tms.write.assert_not_called()
+        self.assertEqual(self.choice(cid, "confirm", revision=previous_revision).status_code, 409)
+        self.assertEqual(self.choice(cid, "confirm").status_code, 200)
+        self.tms.write.assert_called_once()
+
+    def test_auto_language_detection_and_manual_override(self):
+        cid = self.start()
+        self.client.post(f"/api/chat/{cid}", json={"text":"कल शाम"})
+        self.assertEqual(self.controls(cid)["language"], "hi")
+        self.switch(cid, "ta")
+        self.client.post(f"/api/chat/{cid}", json={"text":"Deliver tomorrow evening"})
+        self.assertEqual(self.controls(cid)["language"], "ta")
+        self.switch(cid, "auto")
+        self.client.post(f"/api/chat/{cid}", json={"text":"kal shaam bhejo"})
+        self.assertEqual(self.controls(cid)["language"], "hinglish")
+        self.assertEqual(agent.detect_language("நாளை शाम"), None)
+        self.assertEqual(agent.detect_language("yes"), None)
+
+    def test_handoff_snapshot_and_no_automated_quick_replies(self):
+        cid = self.start()
+        response = self.choice(cid, "human")
+        self.assertEqual(response.status_code, 200)
+        snap = response.json()["conversation"]
+        self.assertEqual(snap["status"], "HUMAN")
+        self.assertEqual(snap["controls"]["buttons"], [])
+        self.assertEqual(self.controls(cid)["buttons"], [])
+        n = len(main.load(cid)["messages"])
+        self.assertEqual(self.switch(cid, "hi").status_code, 200)
+        self.assertEqual(len(main.load(cid)["messages"]), n)
+        self.assertEqual(self.choice(cid, "schedule", date="2026-12-24", slot="evening").status_code, 409)
+        self.client.post(f"/api/chat/{cid}", json={"text":"Tomorrow evening"})
+        self.assertEqual(main.load(cid)["status"], "HUMAN")
+        self.tms.write.assert_not_called()
+        self.assertEqual(self.client.get(f"/api/chat/{cid}").headers["cache-control"], "no-store")
+
+    def test_language_switch_policy_and_optout(self):
+        cid = self.start()
+        with patch.dict(os.environ, {"BRAND_POLICIES_JSON": '{"*":{"languages":["en","hi"]}}'}):
+            self.assertEqual(self.switch(cid, "ta").status_code, 422)
+            self.assertEqual({o["id"] for o in self.controls(cid)["language_options"]}, {"en", "hi"})
+        main.handle(cid, "STOP")
+        self.assertEqual(self.switch(cid, "hi").status_code, 409)
+
     def test_eval_response_still_exact(self):
         cid = self.start()
         r = self.client.post(f"/api/eval/conversations/{cid}/messages", json={"text":"24/12/26 in evening"})
