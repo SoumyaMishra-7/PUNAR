@@ -13,7 +13,7 @@ from . import voice
 from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
 from .agent import extract, explicit_date, language, opening, say, today
 from .quick import choices, LABELS, SLOTS
-from .llm import enrich, take_usage, enabled as llm_enabled
+from .llm import enrich, take_usage, enabled as llm_enabled, diagnostics as llm_diagnostics, probe as llm_probe
 
 DB = os.getenv("PUNAR_DB", "punar.db")
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -568,6 +568,7 @@ def sweep_once():
                         c.get("voice_opt_in")
                         and not c.get("voice_attempted")
                         and voice.enabled()
+                        and not any(m["sender"] == "customer" for m in c["messages"])
                     ):
                         c["voice_attempted"] = True
                         audit(c, "voice_attempt_reserved")
@@ -632,6 +633,8 @@ async def lifespan(app):
     stop.clear()
     for target in (sweep, poll):
         threading.Thread(target=target, daemon=True).start()
+    if llm_enabled() and KEY and DATABASE_URL:
+        threading.Thread(target=llm_probe, daemon=True).start()
     yield
     stop.set()
 
@@ -673,6 +676,7 @@ def health():
         "persistent_encryption": bool(KEY),
         "llm_configured": llm_enabled(),
         "persistent_database": bool(DATABASE_URL),
+        "llm_probe": llm_diagnostics()["probe"]["status"],
     }
 
 
@@ -760,6 +764,7 @@ def diagnostics():
         "tms": tms_stats(),
         "llm_configured": llm_enabled(),
         "voice_test_configured": voice.enabled(),
+        "llm": llm_diagnostics(),
     }
 
 
