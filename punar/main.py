@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, HTTPException, Header, Depends
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 from .policy import brand_policy
@@ -1042,6 +1042,18 @@ def chat_send(cid: str, data: Text):
     with case_lock(load(cid)):
         result = handle(cid, data.text[:4000])
         return {**result, "conversation": chat_snapshot(load(cid))}
+
+
+@app.get("/brand.css", include_in_schema=False)
+def brand_styles():
+    return Response(Path(__file__).with_name("brand.css").read_text(), media_type="text/css",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/brand-mark.png", include_in_schema=False)
+def brand_mark():
+    return Response(base64.b64decode(Path(__file__).with_name("brand-mark.b64").read_text()),
+                    media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/", response_class=HTMLResponse)
