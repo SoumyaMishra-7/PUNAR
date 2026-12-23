@@ -9,17 +9,36 @@ def today():
     return datetime.now(ZoneInfo("Asia/Kolkata")).date()
 
 
-def language(text, prior="en"):
-    if re.search(r"[\u0b80-\u0bff]", text):
+def detect_language(text):
+    """Conservative delivery-language signals; no external service or PII transfer."""
+    tamil = bool(re.search(r"[\u0b80-\u0bff]", text))
+    hindi = bool(re.search(r"[\u0900-\u097f]", text))
+    if tamil and hindi:
+        return None
+    if tamil:
         return "ta"
-    if re.search(r"[\u0900-\u097f]", text):
+    if hindi:
         return "hi"
-    if re.search(
-        r"\b(haan|nahi|kal|parso|aaj|bhaiya|ghar|galat|karo|bhej|chahiye|sahi|pagal|bekaar|paas|lunga|tha|kaun|kya)\b",
-        text.lower(),
-    ):
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    hinglish = {"haan", "nahi", "nahin", "kal", "parso", "aaj", "bhaiya",
+               "ghar", "galat", "karo", "bhej", "bhejo", "chahiye", "sahi",
+               "pagal", "bekaar", "paas", "lunga", "tha", "kaun", "kya",
+               "mujhe", "shaam", "subah", "dopahar", "maaf", "theek"}
+    if words & hinglish:
         return "hinglish"
-    return prior if len(text.split()) < 3 or re.search(r"\d", text) else "en"
+    # Romanized Tamil only when delivery-specific signals are clear.
+    if words & {"naalai", "maalai", "kaalai", "vendam", "venum", "anupunga"}:
+        return "ta"
+    english = {"deliver", "delivery", "tomorrow", "today", "morning", "evening",
+               "afternoon", "parcel", "address", "return", "please", "payment",
+               "cancel", "reschedule", "support", "ordered", "receive", "want"}
+    if len(words & english) >= 2:
+        return "en"
+    return None
+
+
+def language(text, prior="en"):
+    return detect_language(text) or prior
 
 
 def has(t, words):
