@@ -103,6 +103,15 @@ Open <http://localhost:8000/> for the console and enter OPS_TOKEN. Create a sand
 
 Never commit credentials, raw pilot data, or a real customer dataset.
 
+## Customer chat: guided quick replies
+
+The existing customer chat offers localized English, Hinglish, Hindi and Tamil buttons based on the NDR reason and brand policy. Customers can choose a date and morning/afternoon/evening, enter a corrected address and landmark, request prepaid payment, return the parcel or reach support. Free-text remains available, including Indian day-first dates (e.g. `24/12/26`), ISO dates and month names.
+
+- Dates are generated in India Standard Time: today through three days ahead, excluding Sundays. The carrier still validates the write.
+- Guided actions use the existing proposal/validation workflow; a separate confirmation is mandatory. The server rejects stale, forged or policy-disallowed choices. Address serviceability is checked before confirmation.
+- `GET /api/chat/{cid}` includes localized controls; `POST /api/chat/{cid}/choices` accepts a choice and its current revision. No changes to the evaluator routes or their text-only response.
+- Provider failures fall back to deterministic parsing; a human takeover remains authoritative. Chat shows the pending carrier or operations review state without claiming an unconfirmed write.
+
 ## Assessment API contract
 
 Start from the TMS by AWB (key supplied by the evaluator):
