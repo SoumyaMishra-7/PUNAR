@@ -4,14 +4,14 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from cryptography.fernet import Fernet
 from fastapi import FastAPI, HTTPException, Header, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from typing import Literal
 from .policy import brand_policy
 from .metrics import calculate, recovery_candidate
 from . import voice
 from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
-from .agent import extract, explicit_date, language, opening, say, today
+from .agent import extract, explicit_date, detect_language, opening, say, today
 from .quick import choices, LABELS, SLOTS
 from .llm import enrich, take_usage, enabled as llm_enabled, diagnostics as llm_diagnostics, probe as llm_probe
 
@@ -246,6 +246,8 @@ def start(event, key, shipment=None):
             "reason": event["reason_code"],
             "city": event.get("address", {}).get("city", ""),
             "lang": lang,
+            "language_source": "auto",
+            "language_uncertain": not bool(event.get("customer", {}).get("preferred_language") or event.get("language")),
             "status": "CONTACTED",
             "known_cost_inr": 0.0 if pricing() else None,
             "messages": [],
@@ -355,6 +357,28 @@ def execute(c, action, payload):
     return True
 
 
+def confirmation_text(lang, action, payload):
+    detail = {
+        "reattempt": lambda: payload["date"] + " / " + LABELS[lang][payload["slot"]],
+        "address": lambda: ", ".join(
+            payload[k] for k in ("line1", "landmark", "city", "pincode")
+        ),
+        "payment-mode": lambda: {
+            "en": "switch to prepaid",
+            "hinglish": "online payment",
+            "hi": "ऑनलाइन भुगतान",
+            "ta": "ஆன்லைன் பணம்",
+        }[lang],
+        "rto": lambda: {
+            "en": "return the parcel",
+            "hinglish": "parcel wapas bhejna",
+            "hi": "पार्सल वापस भेजना",
+            "ta": "பார்சலை திருப்பி அனுப்புதல்",
+        }[lang],
+    }[action]()
+    return say(lang, "confirm", detail=detail)
+
+
 def handle(cid, text, operator=False, guided=None):
     with case_lock(load(cid)):
         c = load(cid)
@@ -362,9 +386,15 @@ def handle(cid, text, operator=False, guided=None):
             c.get("customer_fingerprint", "")
         ):
             return {"messages": []}
-        detected = c["lang"] if guided else language(text, c["lang"])
-        if detected in brand_policy(c["brand"])["languages"]:
-            c["lang"] = detected
+        if not guided and not operator and c.get("language_source", "auto") != "manual":
+            detected = detect_language(text)
+            if detected in brand_policy(c["brand"])["languages"]:
+                if c["lang"] != detected:
+                    c["lang"] = detected
+                    audit(c, "language_detected", language=detected)
+                c["language_uncertain"] = False
+            elif len(text.split()) >= 2:
+                c["language_uncertain"] = True
         lang = c["lang"]
         message(c, "human" if operator else "customer", text)
         c["updated"] = time.time()
@@ -507,26 +537,8 @@ def handle(cid, text, operator=False, guided=None):
                 t.close()
         # Only validated proposals may be confirmed.
         c["pending"] = {"action": action, "payload": payload, "validated": True}
-        detail = {
-            "reattempt": lambda: payload["date"] + " / " + LABELS[lang][payload["slot"]],
-            "address": lambda: ", ".join(
-                payload[k] for k in ("line1", "landmark", "city", "pincode")
-            ),
-            "payment-mode": lambda: {
-                "en": "switch to prepaid",
-                "hinglish": "online payment",
-                "hi": "ऑनलाइन भुगतान",
-                "ta": "ஆன்லைன் பணம்",
-            }[lang],
-            "rto": lambda: {
-                "en": "return the parcel",
-                "hinglish": "parcel wapas bhejna",
-                "hi": "पार्सल वापस भेजना",
-                "ta": "பார்சலை திருப்பி அனுப்புதல்",
-            }[lang],
-        }[action]()
         c["status"] = "AWAITING_CONFIRMATION"
-        return reply(c, say(lang, "confirm", detail=detail))
+        return reply(c, confirmation_text(lang, action, payload))
 
 
 def sweep_once():
@@ -878,10 +890,47 @@ def human_message(cid: str, data: Text):
     return {"ok": True}
 
 
+def chat_snapshot(c):
+    return {"messages": c["messages"], "status": c["status"], "controls": choices(c, today())}
+
+
 @app.get("/api/chat/{cid}")
 def chat(cid: str):
-    c = load(cid)
-    return {"messages": c["messages"], "status": c["status"], "controls": choices(c, today())}
+    return JSONResponse(chat_snapshot(load(cid)), headers={"Cache-Control": "no-store"})
+
+
+class CustomerLanguage(BaseModel):
+    language: Literal["auto", "en", "hinglish", "hi", "ta"]
+    revision: str = Field(max_length=150)
+
+
+@app.post("/api/chat/{cid}/language")
+def chat_language(cid: str, data: CustomerLanguage):
+    with case_lock(load(cid)):
+        c = load(cid)
+        if c["status"] not in ("CONTACTED", "AWAITING_CONFIRMATION", "HUMAN") or is_opted_out(c.get("customer_fingerprint", "")):
+            raise HTTPException(409, "Conversation is not active")
+        if data.revision != choices(c, today())["revision"]:
+            raise HTTPException(409, "Conversation changed; refresh and choose again.")
+        allowed = brand_policy(c["brand"])["languages"]
+        if data.language != "auto" and data.language not in allowed:
+            raise HTTPException(422, "Language unavailable for this brand")
+        old = c["lang"]
+        c["language_source"] = "auto" if data.language == "auto" else "manual"
+        if data.language != "auto":
+            c["lang"] = data.language
+        c["language_uncertain"] = False
+        c["updated"] = time.time()
+        audit(c, "language_preference", language=c["lang"], source=c["language_source"])
+        # Never change the pending action or emit an agent message during human takeover.
+        if old != c["lang"] and c["status"] != "HUMAN":
+            p = c.get("pending") or {}
+            prompt = (confirmation_text(c["lang"], p["action"], p["payload"])
+                      if c["status"] == "AWAITING_CONFIRMATION" and p.get("validated")
+                      else opening(c["reason"], c["lang"]))
+            message(c, "agent", prompt)
+        save(c)
+        return {"conversation": chat_snapshot(c)}
 
 
 class CustomerChoice(BaseModel):
@@ -924,12 +973,15 @@ def chat_choice(cid: str, data: CustomerChoice):
                 "return": ("rto", {"reason": "Customer confirmed refusal or disputed order"}),
                 "human": ("human", {}), "confirm": ("confirm", {}), "change": ("decline", {}),
             }[i]
-        return handle(cid, text, guided=(action, payload))
+        result = handle(cid, text, guided=(action, payload))
+        return {**result, "conversation": chat_snapshot(load(cid))}
 
 
 @app.post("/api/chat/{cid}")
 def chat_send(cid: str, data: Text):
-    return handle(cid, data.text[:4000])
+    with case_lock(load(cid)):
+        result = handle(cid, data.text[:4000])
+        return {**result, "conversation": chat_snapshot(load(cid))}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -939,4 +991,4 @@ def home():
 
 @app.get("/chat/{cid}", response_class=HTMLResponse)
 def chat_ui(cid: str):
-    return Path(__file__).with_name("chat.html").read_text()
+    return HTMLResponse(Path(__file__).with_name("chat.html").read_text(), headers={"Cache-Control": "no-store"})
