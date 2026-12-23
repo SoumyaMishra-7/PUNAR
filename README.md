@@ -107,6 +107,8 @@ Never commit credentials, raw pilot data, or a real customer dataset.
 
 The existing customer chat offers localized English, Hinglish, Hindi and Tamil buttons based on the NDR reason and brand policy. Customers can choose a date and morning/afternoon/evening, enter a corrected address and landmark, request prepaid payment, return the parcel or reach support. Free-text remains available, including Indian day-first dates (e.g. `24/12/26`), ISO dates and month names.
 
+- A persistent language selector offers English, Hindi, Hinglish and Tamil (subject to brand policy). Auto mode starts with TMS preference and uses conservative script/keyword detection; ambiguous-input hints invite explicit selection. A manual preference locks the reply language until Auto is selected again. Pending carrier actions survive a language switch, and changing language never confirms or writes a carrier action.
+- Human takeover disables guided actions immediately; the customer can continue sending messages to the operator.
 - Dates are generated in India Standard Time: today through three days ahead, excluding Sundays. The carrier still validates the write.
 - Guided actions use the existing proposal/validation workflow; a separate confirmation is mandatory. The server rejects stale, forged or policy-disallowed choices. Address serviceability is checked before confirmation.
 - `GET /api/chat/{cid}` includes localized controls; `POST /api/chat/{cid}/choices` accepts a choice and its current revision. No changes to the evaluator routes or their text-only response.
@@ -148,7 +150,7 @@ python -m scripts.smoke_tms
 
 | Check | Recorded development result |
 | --- | --- |
-| Automated tests | 53 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
+| Automated tests | 57 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
 | Supplied intent labels | 300/300 matches |
 | Supplied state-machine replay | 300/300 against simulated TMS (EN 94, Hinglish 88, HI 69, TA 49) |
 | Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
