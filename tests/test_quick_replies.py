@@ -126,6 +126,17 @@ class QuickReplies(unittest.TestCase):
         main.handle(cid, "STOP")
         self.assertEqual(self.controls(cid)["buttons"], [])
 
+    def test_twelve_parallel_confirmations_single_write(self):
+        from concurrent.futures import ThreadPoolExecutor
+        cid = self.start()
+        self.choice(cid, "schedule", date="2026-12-24", slot="evening")
+        revision = self.controls(cid)["revision"]
+        with ThreadPoolExecutor(12) as pool:
+            results = list(pool.map(lambda _: self.choice(cid, "confirm", revision=revision).status_code, range(12)))
+        self.assertEqual(results.count(200), 1)
+        self.assertEqual(results.count(409), 11)
+        self.tms.write.assert_called_once()
+
     def test_eval_response_still_exact(self):
         cid = self.start()
         r = self.client.post(f"/api/eval/conversations/{cid}/messages", json={"text":"24/12/26 in evening"})
