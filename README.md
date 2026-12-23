@@ -4,7 +4,7 @@
 
 PUNAR turns failed cash-on-delivery attempts into customer conversations, validates explicit customer decisions, and writes the outcome back to the existing carrier TMS. Operations can monitor cases, take over a conversation, and verify actual delivery status.
 
-[Live console](https://punar-delivery-recovery-8erg.onrender.com/) · [Submission checklist](docs/submission.md) · [Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
+[Live console](https://punar-delivery-recovery-8erg.onrender.com/ops) · [Submission checklist](docs/submission.md) · [Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
@@ -83,7 +83,7 @@ uvicorn punar.main:app --host 127.0.0.1 --port 8000 --no-access-log
 
 Windows PowerShell: activate with `.venv\Scripts\Activate.ps1`; set environment variables with `$env:NAME = "value"`. Save the generated DATA_KEY securely so you do not lose access to encrypted conversations after a restart. Use `.env.example` as a variable reference; this app reads process environment variables, not .env automatically.
 
-Open <http://localhost:8000/> for the console and enter OPS_TOKEN. Create a sandbox case or select an ingested shipment and open its chat link. API documentation: <http://localhost:8000/docs>. Health: <http://localhost:8000/health>.
+Open <http://localhost:8000/ops> for the console and enter OPS_TOKEN. Create a sandbox case or select an ingested shipment and open its chat link. API documentation: <http://localhost:8000/docs>. Health: <http://localhost:8000/health>.
 
 ### Environment variables
 
@@ -176,7 +176,8 @@ punar/
   policy.py    Per-brand policy configuration
   metrics.py   Outcome and cost metrics
   voice.py     Optional consented sandbox voice fallback
-  index.html   Operations console
+  home.html    Public landing page and interactive simulated demo
+  index.html   Operations console at /ops
   chat.html    Customer web chat
 scripts/       Offline evaluation and opt-in live sandbox smoke test
 tests/         Unit, HTTP contract, failure, privacy and database tests
