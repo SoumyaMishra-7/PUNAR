@@ -2,6 +2,7 @@
 import base64
 import json
 import hashlib
+import logging
 import hmac
 import os
 import secrets
@@ -12,6 +13,10 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, Request, Response
+
+# HTTPX INFO request URLs can include the Firebase key query parameter.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logger = logging.getLogger("punar.auth")
 
 COOKIE = "__Host-punar_session"
 SESSION_SECONDS = 8 * 3600
@@ -28,9 +33,46 @@ def firebase_configured():
     return bool(os.getenv("FIREBASE_WEB_API_KEY") and os.getenv("FIREBASE_PROJECT_ID"))
 
 
+def firebase_error(response, action):
+    """Translate only known provider codes; never log or return raw provider payloads."""
+    try:
+        error = response.json().get("error", {})
+        raw = str(error.get("message", ""))
+        reasons = {d.get("reason") for d in error.get("details", []) if isinstance(d, dict)}
+    except (ValueError, TypeError, AttributeError):
+        raw, reasons = "", set()
+    code = raw.split(" : ", 1)[0]
+    if "API_KEY_INVALID" in reasons or code == "API_KEY_INVALID" or raw.startswith("API key not valid"):
+        status, message, safe = 503, "Firebase API key is invalid. Check FIREBASE_WEB_API_KEY in Render.", "API_KEY_INVALID"
+    elif reasons & {"API_KEY_SERVICE_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED", "SERVICE_DISABLED"}:
+        status, message, safe = 503, "Firebase key or Identity Toolkit API access is restricted. Check Google Cloud API key restrictions.", "KEY_RESTRICTED"
+    else:
+        mapping = {
+            "EMAIL_EXISTS": (409, "Account already exists; sign in instead."),
+            "INVALID_EMAIL": (422, "Enter a valid email address."),
+            "WEAK_PASSWORD": (422, "Password does not meet the Firebase password policy."),
+            "PASSWORD_DOES_NOT_MEET_REQUIREMENTS": (422, "Choose a stronger password matching the Firebase password policy."),
+            "OPERATION_NOT_ALLOWED": (503, "Email/password authentication is not enabled in Firebase. Enable the Email/Password provider."),
+            "CONFIGURATION_NOT_FOUND": (503, "Firebase Authentication is not initialized for this project. Open Authentication and enable Email/Password."),
+            "PROJECT_NOT_FOUND": (503, "Firebase project configuration could not be found. Check the project ID and Web API key."),
+            "INVALID_LOGIN_CREDENTIALS": (401, "Email or password is incorrect. Register first if you do not have an account."),
+            "INVALID_PASSWORD": (401, "Email or password is incorrect."),
+            "EMAIL_NOT_FOUND": (401, "Email or password is incorrect."),
+            "USER_DISABLED": (403, "This account is disabled. Contact your administrator."),
+            "TOO_MANY_ATTEMPTS_TRY_LATER": (429, "Too many attempts. Try again later."),
+            "QUOTA_EXCEEDED": (429, "Firebase request quota reached. Try again later."),
+            "INVALID_ID_TOKEN": (401, "Firebase session could not be verified. Please sign in again."),
+            "MISSING_RECAPTCHA_TOKEN": (503, "Firebase requires an additional CAPTCHA configuration. Contact your administrator."),
+        }
+        status, message = mapping.get(code, (503 if response.status_code >= 500 else 401, "Authentication request unsuccessful. Contact your administrator."))
+        safe = code if code in mapping else "UNMAPPED"
+    logger.warning("firebase_request_failed action=%s category=%s status=%s", action, safe, response.status_code)
+    return HTTPException(status, message)
+
+
 def firebase_call(action, payload):
-    """Google HTTPS exchanges only. No provider keys, tokens, or errors returned to browsers."""
-    key = os.getenv("FIREBASE_WEB_API_KEY")
+    """Google HTTPS exchanges only; no provider key or raw error returned."""
+    key = os.getenv("FIREBASE_WEB_API_KEY", "").strip()
     if not firebase_configured():
         raise HTTPException(503, "Account sign-in is not configured yet. Try the isolated demo.")
     try:
@@ -39,22 +81,20 @@ def firebase_call(action, payload):
             params={"key": key}, json=payload, timeout=12,
         )
         if response.status_code != 200:
-            code = response.json().get("error", {}).get("message", "")
-            if code == "EMAIL_EXISTS":
-                raise HTTPException(409, "Account already exists; sign in instead.")
-            if code == "TOO_MANY_ATTEMPTS_TRY_LATER":
-                raise HTTPException(429, "Too many attempts. Try again later.")
-            raise HTTPException(401, "Authentication request unsuccessful.")
+            raise firebase_error(response, action)
         return response.json()
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError):
+        logger.warning("firebase_transport_failed action=%s", action)
         raise HTTPException(503, "Authentication provider unavailable.") from None
-
 
 def register(email, password):
     result = firebase_call("signUp", {"email": email, "password": password, "returnSecureToken": True})
-    firebase_call("sendOobCode", {"requestType": "VERIFY_EMAIL", "idToken": result["idToken"]})
+    try:
+        firebase_call("sendOobCode", {"requestType": "VERIFY_EMAIL", "idToken": result["idToken"]})
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, "Account created, but verification email could not be sent. Sign in and request verification again. " + exc.detail) from None
 
 
 def login(email, password):
@@ -73,7 +113,11 @@ def login(email, password):
         raise HTTPException(401, "Authentication unsuccessful.")
     u = users[0]
     if not u.get("emailVerified"):
-        raise HTTPException(403, "Verify your email using the Firebase verification message first.")
+        try:
+            firebase_call("sendOobCode", {"requestType": "VERIFY_EMAIL", "idToken": token})
+        except HTTPException as exc:
+            raise HTTPException(exc.status_code, "Email verification required. Could not resend: " + exc.detail) from None
+        raise HTTPException(403, "Email verification required. A verification email has been requested; check your inbox or spam, then sign in.")
     return {"uid": u["localId"], "email": u["email"].casefold()}
 
 
