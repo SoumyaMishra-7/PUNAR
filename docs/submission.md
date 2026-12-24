@@ -1,7 +1,8 @@
 # Submission and walkthrough
 
 - Public repository: https://github.com/SoumyaMishra-7/PUNAR
-- Homepage: https://punar-delivery-recovery-8erg.onrender.com/
+- Public homepage (Vercel): https://punar-nine.vercel.app/
+- Original Render homepage (fallback): https://punar-delivery-recovery-8erg.onrender.com/
 - Public interactive judge demo (no account or secret): https://punar-delivery-recovery-8erg.onrender.com/login?demo=1
 - Authenticated live console: https://punar-delivery-recovery-8erg.onrender.com/ops
 - API base URL: https://punar-delivery-recovery-8erg.onrender.com
@@ -34,8 +35,8 @@ Track first-reply/contact rate, verified reattempt success, RTO among terminal o
 | Write-back (15) | Carrier-confirmed actions, reconciliation and audit timeline | Scheduled does not mean delivered |
 | Ops console (15) | Filters, reply rate, p95, carrier status, human takeover | Sandbox only; Firebase owner session or isolated demo |
 | Safety (10) | Privacy-filtered inference, opt-out, consent and confirmation tests | No refunds, real payment processing or arbitrary outbound calls |
-| Engineering (15) | Public repo, CI, Render, managed PostgreSQL | Free-tier availability and DB expiry require monitoring |
+| Engineering (15) | Public repo, CI, Vercel frontend, Render backend, managed PostgreSQL | Free-tier availability and DB expiry require monitoring |
 | Bonus | Pincode check and native scripts; voice adapter | Live outbound call needs user-owned verified Twilio setup |
 
 ### Submission handoff
-Use the repository and deployed URL above. The automated evaluator can use its own TMS key via the exact public test hooks; the real pilot ops dashboard uses Firebase-backed authentication and role-based access. No operations token is needed for the isolated guest demo. Never paste sandbox credentials in a public README. Preserve the live deployment and monitor DB expiration. The real voice call is optional and unverified, not a claimed working bonus. Actual cost per rescue remains unknown until explicitly configured costs and terminal delivery outcomes are available.
+Use the repository and Vercel public homepage above for submission. Supply the separate Render API base URL for automated evaluation; login, guest demo, authenticated console and customer chat remain on Render to preserve same-origin authentication. The automated evaluator can use its own TMS key via the exact public test hooks; the real pilot ops dashboard uses Firebase-backed authentication and role-based access. No operations token is needed for the isolated guest demo. Never paste sandbox credentials in a public README. Preserve the live deployment and monitor DB expiration. The real voice call is optional and unverified, not a claimed working bonus. Actual cost per rescue remains unknown until explicitly configured costs and terminal delivery outcomes are available.
