@@ -4,12 +4,34 @@
 
 PUNAR turns failed cash-on-delivery attempts into customer conversations, validates explicit customer decisions, and writes the outcome back to the existing carrier TMS. Operations can monitor cases, take over a conversation, and verify actual delivery status.
 
-[Live console](https://punar-delivery-recovery-8erg.onrender.com/ops) · [Submission checklist](docs/submission.md) · [Discovery brief](docs/discovery.md) · [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Deployment & demo](docs/runbook.md)
+[Public frontend](https://punar-delivery-recovery-8erg.onrender.com/) · [Try without login](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1) · [Operations console](https://punar-delivery-recovery-8erg.onrender.com/ops) · [Submission guide](docs/submission.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-persistence-4169E1?logo=postgresql&logoColor=white)
 ![CI](https://github.com/SoumyaMishra-7/PUNAR/actions/workflows/ci.yml/badge.svg)
+
+## Live demo & evaluator entry points
+
+| Entry point | URL | Access |
+| --- | --- | --- |
+| **Public frontend / homepage** | [Open PUNAR](https://punar-delivery-recovery-8erg.onrender.com/) | Public; animated delivery journey and simulated multilingual chat |
+| **Interactive operations demo** | [Launch guest workspace](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1) | No signup, password or operations API token required |
+| Pilot operations console | [Open console](https://punar-delivery-recovery-8erg.onrender.com/ops) | Firebase-authenticated pilot owner or authorized team member |
+| API documentation | [OpenAPI / Swagger](https://punar-delivery-recovery-8erg.onrender.com/docs) | Public schema |
+| Health check | [Health endpoint](https://punar-delivery-recovery-8erg.onrender.com/health) | Public |
+| Evaluator base URL | `https://punar-delivery-recovery-8erg.onrender.com` | Evaluator supplies its own sandbox API key to the start hook |
+
+The frontend and FastAPI backend are deployed together on Render. The public guest workspace is isolated from the dedicated pilot tenant: a visitor can exercise simulated cases without accessing private customer data or triggering authentic carrier writes. The homepage preview is also simulated. **Real TMS assessment uses the evaluator hooks below or an authorized pilot session.** Never share the owner credentials, carrier keys or model keys.
+
+### Three-minute walkthrough
+
+1. Open the public homepage and change language in the interactive chat. Pick a slot and confirm.
+2. Launch the guest workspace. Explore Overview, filter Shipments, open a case, review its timeline and test human takeover.
+3. For authentic sandbox verification, the evaluator uses its own AWB and TMS key; the authorized pilot owner can separately create a sandbox NDR and demonstrate carrier read-back.
+4. Review the reliability tests and explain why a scheduled reattempt is not a delivered shipment.
+
+For the full walkthrough, wrong-reschedule role play, rollout measurements and deployment checklist, see [submission guide](docs/submission.md), [discovery](docs/discovery.md), [architecture](docs/architecture.md), [test evidence](docs/testing.md) and [runbook](docs/runbook.md).
 
 ## Problem and objective
 
@@ -31,6 +53,24 @@ The supplied 2,000 events contain 757 unreachable, 462 address issues, 270 futur
 | Metrics | Contacted, resolved, pending writes, escalation, median/average resolution, verified delivery proxy, terminal RTO and reattempt success, potential freight exposure, cost coverage and provider diagnostics |
 | Evaluation | Exact evaluator routes; offline intent and complete conversation replay; automated tests |
 | Optional bonus | Pincode serviceability; native Hindi/Tamil; opt-in outbound Twilio **test** call to a verified number |
+
+## Challenge acceptance checklist
+
+| Rubric | Points | Implementation / evidence | Boundary |
+| --- | ---: | --- | --- |
+| M1 — Discovery and scoping | 10 | [Discovery note](docs/discovery.md): workflow, users, scope, measurable targets and risks | Targets, not achieved business lift |
+| M2 — TMS integration | 15 | [TMS client](punar/tms.py), [failure tests](tests/test_failures.py): 30 rpm per key, pagination, retries, backoff and stable operation IDs | Single-process pilot |
+| M3 — Conversation agent | 20 | [Agent](punar/agent.py), [guided choices](punar/quick.py), [LLM adapter](punar/llm.py): five NDR reasons, four languages, confirm, reminder, refusal/abuse close, free text and opt-out | Supplied replay is not a held-out test |
+| M4 — Write-back and timeline | 15 | [Orchestrator](punar/main.py): persisted pending operations, carrier-confirmed outcome, reconciliation, timeline | A write-back is not verified delivery |
+| M5 — Operations console | 15 | [Dashboard](punar/index.html): live queue, filters, conversations, takeover, metrics and carrier status | Authenticated pilot or isolated demo |
+| M6 — Safety | 10 | [Security](docs/security.md), [LLM privacy tests](tests/test_llm.py): privacy-filtered prompts, encryption, STOP, no refund/discount promises | Production consent/retention controls remain future work |
+| Engineering | 15 | [CI](.github/workflows/ci.yml), [test evidence](docs/testing.md), [Render blueprint](render.yaml), public repository and documented evaluator routes | Free-tier availability limits |
+| G1 — Evaluation and cost | Extra | [Intent replay](scripts/evaluate.py), [full-flow replay](scripts/evaluate_flow.py), [metrics](punar/metrics.py) | Cost per verified rescue unavailable until eligible actual outcomes and costs exist |
+| G2 — Brand configuration | Extra | [Brand policies](punar/policy.py): permitted actions, tone and languages | Pilot config |
+| Bonus — Pincode and native scripts | Bonus | TMS serviceability validation; Hindi and Tamil scripts | Tested in sandbox/replay |
+| Bonus — Outbound voice | Bonus | [Consent-gated test adapter](punar/voice.py) | Live Twilio call not verified; not claimed as a working live bonus |
+
+The mandatory rubric totals 100 points, with good-to-have and bonus features judged separately under the provided brief. This is a requirements-to-evidence map, not a self-awarded score.
 
 ## Architecture
 
@@ -118,6 +158,8 @@ The existing customer chat offers localized English, Hinglish, Hindi and Tamil b
 
 ## Assessment API contract
 
+**Base URL:** `https://punar-delivery-recovery-8erg.onrender.com`. Set `EVAL_ENABLED=true` for assessment (the deployment blueprint enables it). These two public test hooks are separate from Firebase operations authentication. The evaluator provides its own dedicated sandbox tenant key; no operations token is needed. Do not use production keys or commit secrets.
+
 Start from the TMS by AWB (key supplied by the evaluator):
 
 ```http
@@ -138,6 +180,12 @@ Content-Type: application/json
 {"text":"Tomorrow evening please"}
 ```
 
+Example successful response shape (message text varies by scenario):
+
+```json
+{"messages":[{"text":"Please confirm the requested delivery slot."}]}
+```
+
 The response is always a messages array when successful. The next explicit confirmation completes the carrier write synchronously when available, or returns an honest pending/reconciliation response. A prepaid initiation returns **PREPAID_PENDING**, not paid. The evaluator routes require EVAL_ENABLED=true.
 
 ## Testing and evidence
@@ -152,10 +200,13 @@ python -m scripts.smoke_tms
 
 | Check | Recorded development result |
 | --- | --- |
-| Automated tests | 61 passed locally; 1 optional PostgreSQL integration skipped locally, configured in CI |
+| Automated tests | 69 run: 68 passed locally; 1 optional PostgreSQL integration skipped locally (24 December 2026); PostgreSQL configured in CI |
+| Latest verified release CI | GitHub Actions successful for homepage release `91def42` |
 | Supplied intent labels | 300/300 matches |
 | Supplied state-machine replay | 300/300 against simulated TMS (EN 94, Hinglish 88, HI 69, TA 49) |
 | Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
+
+Desktop release smoke checks verified the simulated chat, language-switch confirmation, reset, navigation, evidence counters and FAQ. Mobile visual validation remains pending; a Tamil glyph-rendering issue was observed in one message in the test browser.
 
 The supplied examples informed implementation — they are not independent test data, and these results are not a hidden-test score or a production success rate. See [testing notes](docs/testing.md) for evidence and limitations.
 
@@ -180,6 +231,10 @@ punar/
   voice.py     Optional consented sandbox voice fallback
   brand.css    Shared brand identity and animated logo intro
   brand-mark.b64  Original recovery-loop parcel logo (PNG source)
+  auth.py      Firebase identity, sessions and workspace authorization
+  demo.py      Isolated guest simulation
+  quick.py     Structured, multilingual customer choices
+  login.html   Sign-in, registration and guest access
   home.html    Public landing page and interactive simulated demo
   index.html   Operations console at /ops
   chat.html    Customer web chat
@@ -188,6 +243,17 @@ tests/         Unit, HTTP contract, failure, privacy and database tests
 docs/          Discovery, architecture, test evidence and demo runbook
 render.yaml    Reproducible free-tier deployment blueprint
 ```
+
+## Final submission checklist
+
+- [x] Public repository and public frontend URL.
+- [x] Isolated no-login demo and authenticated pilot console.
+- [x] Exact evaluator API paths and JSON request/response shapes documented.
+- [x] Discovery, architecture, security, test evidence and walkthrough documentation.
+- [x] Automated regression tests and CI workflow with PostgreSQL service.
+- [x] Recorded supplied-corpus replay and sandbox smoke evidence, with limitations disclosed.
+- [ ] Immediately before judging: confirm current `/health` readiness, database expiry, and a fresh evaluator-owned sandbox run. Do not rotate keys or alter the evaluator contract.
+- [ ] Optional: independently verify a consented live Twilio test call if pursuing the voice bonus.
 
 ## Scope and limitations
 
