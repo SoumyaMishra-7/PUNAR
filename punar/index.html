@@ -56,6 +56,27 @@ button,.btn{border-radius:8px;font-weight:620;transition:background .18s,transfo
 @media(max-width:940px){header{height:auto;min-height:96px;grid-template-columns:1fr auto;grid-template-rows:auto auto;column-gap:12px;row-gap:7px;padding:12px 20px 8px}header .nav-links{grid-row:2;grid-column:1/-1;justify-self:start;justify-content:flex-start;overflow-x:auto;scrollbar-width:thin;max-width:100%;gap:3px}header .header-right{grid-column:2;grid-row:1}header .nav-links a{font-size:12px;padding:8px 12px}.insight{grid-template-columns:1fr;gap:16px}.insight-bottom{border-left:0;border-top:1px solid #b9dfc4;padding:14px 0 0}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric b{font-size:32px}.overview-grid,.recent{grid-template-columns:1fr 1fr}.layout{grid-template-columns:1fr}}
 @media(max-width:600px){header{padding:10px 12px 6px;min-height:84px}header .punar-logo{width:31px;height:31px}header .punar-wordmark{font-size:22px}header .punar-wordmark small{font-size:7px}header .header-right{gap:5px}#workspace{display:none}#logout{padding:7px 8px;font-size:11px}header .nav-links a{padding:8px 10px;min-width:max-content}main{padding:19px 13px}.hero-overview .intro-title{flex-direction:column;align-items:flex-start;gap:12px}.view-heading h1{font-size:32px}.insight{padding:16px;gap:14px}.insight strong{font-size:25px}.insight-stats b{font-size:20px}.insight-bottom{align-items:flex-start}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric-action{min-height:142px}.metric b{font-size:29px}.overview-grid,.recent,.bottom{grid-template-columns:1fr}.section-head,.panel-body,.body,.details{padding:15px}.distribution{grid-template-columns:115px 1fr;gap:14px}.donut{width:115px;height:115px}.donut:before{inset:14px}}
 
+
+/* Centre the primary navigation independently of unequal account/brand widths. */
+@media(min-width:1221px){
+  header{grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr)}
+  header>.punar-lockup{justify-self:start}
+  header>.nav-links{justify-self:center}
+  header>.header-right{justify-self:end;justify-content:flex-end}
+}
+@media(min-width:1221px) and (max-width:1490px){
+  #connection{display:none}
+  #workspace{max-width:155px;overflow:hidden;text-overflow:ellipsis}
+}
+@media(min-width:941px) and (max-width:1220px){
+  header{height:auto;min-height:96px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:7px 16px;padding:12px 24px 8px}
+  header>.nav-links{grid-row:2;grid-column:1/-1;justify-self:center;justify-content:flex-start;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+  header>.header-right{grid-row:1;grid-column:2;justify-self:end}
+}
+@media(max-width:940px){
+  header>.nav-links{justify-self:center;justify-content:flex-start}
+}
+
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
