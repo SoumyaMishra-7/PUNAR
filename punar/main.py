@@ -907,6 +907,7 @@ def chat_url(cid):
     return "/chat/" + cid + "#" + chat_token(cid)
 
 
+@app.head("/health", include_in_schema=False)
 @app.get("/health")
 def health():
     try:
