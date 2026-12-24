@@ -32,7 +32,7 @@ Vercel serves the public homepage from this repository. Render continues to host
 3. For authentic sandbox verification, the evaluator uses its own AWB and TMS key; the authorized pilot owner can separately create a sandbox NDR and demonstrate carrier read-back.
 4. Review the reliability tests and explain why a scheduled reattempt is not a delivered shipment.
 
-For the full walkthrough, wrong-reschedule role play, rollout measurements and deployment checklist, see [submission guide](docs/submission.md), [discovery](docs/discovery.md), [architecture](docs/architecture.md), [test evidence](docs/testing.md) and [runbook](docs/runbook.md).
+For the full walkthrough, wrong-reschedule role play, rollout measurements and deployment checklist, see [submission guide](docs/submission.md), [discovery](docs/discovery.md), [architecture](ARCHITECTURE.md), [test evidence](docs/testing.md) and [runbook](docs/runbook.md).
 
 ## Problem and objective
 
@@ -74,6 +74,8 @@ The supplied 2,000 events contain 757 unreachable, 462 address issues, 270 futur
 The mandatory rubric totals 100 points, with good-to-have and bonus features judged separately under the provided brief. This is a requirements-to-evidence map, not a self-awarded score.
 
 ## Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the complete system diagram, actual database schema, Firebase authentication and workspace boundaries, and engineering trade-offs.
 
 ```mermaid
 flowchart LR
@@ -202,7 +204,7 @@ python -m scripts.smoke_tms
 | Check | Recorded development result |
 | --- | --- |
 | Automated tests | 69 run: 68 passed locally; 1 optional PostgreSQL integration skipped locally (24 December 2026); PostgreSQL configured in CI |
-| Latest verified release CI | GitHub Actions successful for homepage release `91def42` |
+| Latest verified release CI | [GitHub Actions successful for release `9500412`](https://github.com/SoumyaMishra-7/PUNAR/actions/runs/51636454403) (24 December 2026 audit) |
 | Supplied intent labels | 300/300 matches |
 | Supplied state-machine replay | 300/300 against simulated TMS (EN 94, Hinglish 88, HI 69, TA 49) |
 | Live sandbox outcomes | Reschedule, address, prepaid initiation, RTO and STOP verified again in final development smoke run |
@@ -211,11 +213,27 @@ Desktop release smoke checks verified the simulated chat, language-switch confir
 
 The supplied examples informed implementation — they are not independent test data, and these results are not a hidden-test score or a production success rate. See [testing notes](docs/testing.md) for evidence and limitations.
 
+## AI Usage Log — development and verification
+
+AI assistance was used openly as an engineering accelerator during the five-day pilot. ChatGPT/Codex helped draft, implement, refactor and debug parts of the application, generate regression tests, and review architecture, security and deployment documentation. This is a retrospective log grouped by engineering workstream, not an invented timestamped prompt transcript. The repository and reproducible checks are the source of truth for what actually works.
+
+| Workstream | How AI was used | Acceptance evidence / engineering control |
+| --- | --- | --- |
+| Discovery and system design | Helped organize the client brief and sample NDR/conversation patterns, explore scope, and compare integration and persistence options. | [Discovery note](docs/discovery.md) and [architecture decisions](ARCHITECTURE.md) separate client targets from measured outcomes. |
+| Integration and reliability | Assisted with drafting and refining TMS adapter, retry/backoff, rate limiting, stable operation IDs and recovery from lost write responses. | [TMS implementation](punar/tms.py), [orchestrator](punar/main.py), [failure tests](tests/test_failures.py); explicit payload persistence and the same idempotency key are independently observable in code/test behavior. |
+| Conversation and safety | Assisted multilingual intent/response scaffolding, confirmation state transitions, date/pincode validation and provider failure fallbacks; iterated on observed edge cases. | [Agent](punar/agent.py), [policy](punar/policy.py), [model adapter](punar/llm.py), [pilot tests](tests/test_pilot.py) and [privacy tests](tests/test_llm.py); deterministic validation and customer confirmation remain authoritative. |
+| Operations, auth and deployment | Assisted UI implementation, guest isolation, Firebase/session design, documentation and Render/Vercel deployment troubleshooting. | [Auth](punar/auth.py), [auth tests](tests/test_auth.py), [deployment blueprint](render.yaml), [Vercel config](vercel.json), and the public guest demo. |
+| Verification and review | Assisted test-case design, debugging, corpus replay scripts, code review and submission audit. | [Testing evidence](docs/testing.md) records 69 local tests (68 passed, one optional PostgreSQL check skipped locally), successful CI with PostgreSQL, 300/300 supplied-case replay and five sandbox outcomes. The 24 December submission audit additionally verified public page/guest access, backend health and non-mutating evaluator validation responses. |
+
+**Engineering accountability:** AI suggestions and generated code are not evidence by themselves. Acceptance is based on the committed implementation, explicit requirements, automated regression tests, CI, sandbox carrier confirmations, and documented limitations. The supplied 300 conversations informed development; their replay is not independent model accuracy or a production delivery-success claim. Unverified features (such as a live Twilio call) remain identified as unverified. No fabricated benchmark, fabricated commit dates, or claims of unaided authorship are made.
+
+**Development AI vs. runtime AI:** ChatGPT/Codex was used during development. In the application itself, the optional Gemini/OpenAI adapter interprets a privacy-filtered vocabulary and returns constrained, schema-validated intent. Raw customer messages, addresses, phone numbers and TMS credentials are not sent to that adapter. The model cannot authorize a shipment mutation; the deterministic state machine, brand policy, validation and confirmed customer choice control execution. Provider errors fall back to local rules. See [architecture](ARCHITECTURE.md) and [testing](docs/testing.md).
+
 ## Deploy
 
 **Public frontend (Vercel):** import this GitHub repository, keep the root directory at the repository root, and use the versioned `vercel.json` configuration (Other framework, `node scripts/build_vercel.mjs`, output `dist-vercel`). Production is linked to `main`. No backend secrets or database credentials are required on Vercel; the build copies only the public homepage and branding assets. The existing Render service remains the evaluator base URL and hosts the authenticated application.
 
-**Backend (Render):** [Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates encryption and operations secrets. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
+**Backend (Render):** [Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates the encryption key; the legacy operations token is disabled by default. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
 
 ## Operator evidence
 
@@ -243,7 +261,8 @@ punar/
   chat.html    Customer web chat
 scripts/       Offline evaluation and opt-in live sandbox smoke test
 tests/         Unit, HTTP contract, failure, privacy and database tests
-docs/          Discovery, architecture, test evidence and demo runbook
+ARCHITECTURE.md  System design, data model, identity and trade-offs
+docs/          Discovery, architecture reference, test evidence and demo runbook
 render.yaml    Reproducible free-tier backend deployment blueprint
 vercel.json    Public frontend build and redirect configuration
 ```
@@ -253,7 +272,9 @@ vercel.json    Public frontend build and redirect configuration
 - [x] Public repository and public frontend URL.
 - [x] Isolated no-login demo and authenticated pilot console.
 - [x] Exact evaluator API paths and JSON request/response shapes documented.
-- [x] Discovery, architecture, security, test evidence and walkthrough documentation.
+- [x] Discovery, root-level architecture, security, test evidence and walkthrough documentation.
+- [x] Development AI usage log and verification boundaries documented.
+- [x] Secret-free environment template includes Firebase variables and disables legacy operations-token access by default.
 - [x] Automated regression tests and CI workflow with PostgreSQL service.
 - [x] Recorded supplied-corpus replay and sandbox smoke evidence, with limitations disclosed.
 - [ ] Immediately before judging: confirm current `/health` readiness, database expiry, and a fresh evaluator-owned sandbox run. Do not rotate keys or alter the evaluator contract.
