@@ -1,0 +1,58 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "node scripts/build_vercel.mjs",
+  "outputDirectory": "dist-vercel",
+  "redirects": [
+    {
+      "source": "/login",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/login",
+      "permanent": false
+    },
+    {
+      "source": "/ops",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/ops",
+      "permanent": false
+    },
+    {
+      "source": "/chat/:cid",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/chat/:cid",
+      "permanent": false
+    },
+    {
+      "source": "/docs",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/docs",
+      "permanent": false
+    },
+    {
+      "source": "/health",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/health",
+      "permanent": false
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "https://punar-delivery-recovery-8erg.onrender.com/openapi.json",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
+      ]
+    }
+  ]
+}
