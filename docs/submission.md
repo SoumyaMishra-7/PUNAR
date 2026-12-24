@@ -2,15 +2,20 @@
 
 - Public repository: https://github.com/SoumyaMishra-7/PUNAR
 - Homepage: https://punar-delivery-recovery-8erg.onrender.com/
-- Live console: https://punar-delivery-recovery-8erg.onrender.com/ops
+- Public interactive judge demo (no account or secret): https://punar-delivery-recovery-8erg.onrender.com/login?demo=1
+- Authenticated live console: https://punar-delivery-recovery-8erg.onrender.com/ops
+- API base URL: https://punar-delivery-recovery-8erg.onrender.com
+- Health: https://punar-delivery-recovery-8erg.onrender.com/health
 - M1: discovery.md; M2: TMS client and failure tests; M3: multilingual agent and guided choices; M4: persisted operation timeline and carrier reconciliation; M5: ops console; M6: safety policy and privacy tests.
 - Evaluator: POST /api/eval/conversations and POST /api/eval/conversations/{id}/messages, enabled by EVAL_ENABLED. Preserve their exact JSON contract; no ops token required for evaluator hooks.
 - G1: reproducible 300-conversation replay and cost metrics with unknown-cost handling. G2: brand config. Bonus: pincode serviceability and native script; optional consented test voice adapter (not a verified live call).
 - Before submission: check /health, GitHub Actions, operator access, expiry of free PostgreSQL, and the two evaluator endpoints on a fresh sandbox tenant. Share credentials only via a private approved channel.
 
 ## 3-minute demo
-Public judge access: /login?demo=1 (isolated simulation). Authenticated pilot owner can demonstrate real TMS writes.
-Create an unreachable sandbox case; open the conversation in the target language; choose date and slot; review and confirm; show carrier read-back and timeline. Repeat with an invalid pincode and demonstrate STOP or takeover. Explain why confirmed actions and delivered parcels are separate metrics.
+1. Open the public homepage and use the embedded multilingual chat preview.
+2. Open the public guest demo for an isolated workspace with synthetic shipments. Select a case, open the customer chat, choose a date/slot and confirm; inspect the simulated timeline and human takeover.
+3. For real sandbox evidence, sign in as the verified pilot owner, create a fresh NDR, open its customer chat, confirm the outcome, and inspect the carrier read-back. The automated evaluator can independently exercise its own sandbox tenant via the exact API hooks.
+4. Explain why a confirmed action is not a delivered parcel. Show the replay evidence and the lost-response regression test.
 
 ## Wrong reschedule role-play
 Acknowledge the mistake, stop automation for the affected case, inspect the original customer confirmation and persisted operation, verify actual carrier state, then agree on a corrected slot with the customer and ops. Never blindly retry or silently edit the history. Review the parsing/confirmation fault and add a regression test.
@@ -33,4 +38,4 @@ Track first-reply/contact rate, verified reattempt success, RTO among terminal o
 | Bonus | Pincode check and native scripts; voice adapter | Live outbound call needs user-owned verified Twilio setup |
 
 ### Submission handoff
-Use the repository and deployed URL above. The automated evaluator can use its own TMS key via the exact public test hooks; the ops dashboard uses a separate private token. Never paste either in a public README. Preserve the live deployment and monitor DB expiration. The real voice call is optional and unverified, not a claimed working bonus. Actual cost per rescue remains unknown until explicitly configured costs and terminal delivery outcomes are available.
+Use the repository and deployed URL above. The automated evaluator can use its own TMS key via the exact public test hooks; the real pilot ops dashboard uses Firebase-backed authentication and role-based access. No operations token is needed for the isolated guest demo. Never paste sandbox credentials in a public README. Preserve the live deployment and monitor DB expiration. The real voice call is optional and unverified, not a claimed working bonus. Actual cost per rescue remains unknown until explicitly configured costs and terminal delivery outcomes are available.
