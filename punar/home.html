@@ -45,6 +45,47 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 @media(max-width:740px){.motion-ready .scroll-reveal.is-pending,.motion-ready .scroll-reveal[data-direction].is-pending{translate:0 22px}.hero-shell:after,.evidence:after{transform:none}}
 @media(prefers-reduced-motion:reduce){.scroll-meter{display:none}.motion-ready .scroll-reveal.is-pending,.motion-ready .scroll-reveal[data-direction].is-pending{opacity:1;translate:none}.step-art .art-icon,.step.active .art-icon,.hero-shell:after,.evidence:after{transform:none!important}.motion-ready .hero-enter{opacity:1;translate:none}}
 
+
+/* Premium landing-page motion, with native controls and reduced-motion fallbacks. */
+html{scroll-padding-top:100px}
+.site-header{position:sticky;top:0;z-index:90;background:#f8f7f1e8;border-bottom:1px solid #dce3d966;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:box-shadow .25s}
+.site-header.scrolled{box-shadow:0 7px 28px #163c2410}
+.site-header .nav{height:76px}
+.navlinks a{padding:8px 12px;border-radius:8px;transition:background .25s,color .25s}
+.navlinks a:after{display:none}.navlinks a:hover,.navlinks a[aria-current=location]{background:#e1ecd6;color:#23523a}
+.navlinks{gap:12px}
+.cta{--mag-x:0px;--mag-y:0px;translate:var(--mag-x) var(--mag-y);transition:translate .22s var(--motion-ease),transform .22s,background .22s,box-shadow .22s}
+.cta span{display:inline-block;transition:transform .25s var(--motion-ease)}.cta:hover span{transform:translate(3px,-2px)}
+.hero-shell:after{animation:ambient-drift 14s ease-in-out infinite alternate;will-change:transform}
+@keyframes ambient-drift{from{transform:translate3d(-4%,var(--ambient-shift,0px),0)}to{transform:translate3d(5%,calc(var(--ambient-shift,0px) + 28px),0)}}
+.hero-actions .see{margin-right:0}
+.demo-chat,.chat-demo{min-height:225px}
+.chat-demo .speech{animation:message-in .33s var(--motion-ease) both}
+@keyframes message-in{from{opacity:0;transform:translateY(9px) scale(.98)}to{opacity:1;transform:none}}
+.typing{display:flex;align-items:center;gap:5px;min-height:43px}.typing i{width:7px;height:7px;border-radius:50%;background:#78966d;animation:typing-dot .85s ease-in-out infinite}.typing i:nth-child(2){animation-delay:.13s}.typing i:nth-child(3){animation-delay:.26s}
+@keyframes typing-dot{0%,70%,100%{opacity:.45;transform:none}35%{opacity:1;transform:translateY(-4px)}}
+.speech.success{border-color:#9bc9a2;background:#f0f9e9}.success-mark{display:inline-grid;place-items:center;width:21px;height:21px;margin-right:6px;background:#30764a;color:white;border-radius:50%;font-size:13px;animation:check-in .38s var(--motion-ease) both}
+@keyframes check-in{from{transform:scale(.25);opacity:0}to{transform:scale(1);opacity:1}}
+.mini-controls button{transition:background .2s,transform .2s,border-color .2s}.mini-controls button:active{transform:scale(.97)}
+.demo.lang-switch .chat-demo,.demo.lang-switch .mini-controls{animation:message-in .28s var(--motion-ease)}
+.journey{position:sticky;top:90px;z-index:5;max-width:930px;margin:0 auto 34px;padding:18px 22px 16px;background:#152a20f5;border:1px solid #405c48;border-radius:15px;box-shadow:0 10px 26px #09151155;backdrop-filter:blur(12px)}
+.journey-track{position:relative;height:3px;background:#415849;margin:15px 11% 0;border-radius:9px;overflow:hidden}.journey-track i{display:block;height:100%;width:100%;background:#d7f2b5;transform:scaleX(var(--journey-progress,0));transform-origin:left;transition:transform .1s linear}
+.journey-stages{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.journey-stage{color:#92a79a;font-size:12px;font-weight:650;transition:color .25s}
+.journey-stage span{display:grid;place-items:center;width:31px;height:31px;margin:0 auto 7px;border:1px solid #55715d;border-radius:50%;color:#a6bdab;transition:background .25s,color .25s,box-shadow .25s}
+.journey-stage.current,.journey-stage.complete{color:#e7f8d8}.journey-stage.current span{background:#d7f2b5;color:#173a26;box-shadow:0 0 0 5px #d7f2b51b}.journey-stage.complete span{background:#375741;color:#e7f8d8}
+.benefit,.proof-card,.compare-card{position:relative;--tilt-x:0deg;--tilt-y:0deg;--glow-x:50%;--glow-y:50%;isolation:isolate}
+.benefit{padding:17px 13px;margin:-17px -13px;border-radius:14px}.benefit:after,.proof-card:after,.compare-card:after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--glow-x) var(--glow-y),#e1f3cdb0,transparent 65%);transition:opacity .3s}
+@media(hover:hover) and (pointer:fine){.motion-ready .benefit:hover,.motion-ready .proof-card:hover,.motion-ready .compare-card:hover{transform:perspective(900px) translateY(-4px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));box-shadow:0 14px 32px #173a2514}.benefit:hover:after,.proof-card:hover:after,.compare-card:hover:after{opacity:1}}
+.proof-card strong{font-variant-numeric:tabular-nums}
+.faq summary:after{content:"+"}.faq details[open] summary:after{content:"+";transform:rotate(45deg)}
+@supports selector(details::details-content){.faq details::details-content{interpolate-size:allow-keywords;overflow:clip;height:0;opacity:0;transition:height .32s var(--motion-ease),opacity .25s,content-visibility .32s allow-discrete}.faq details[open]::details-content{height:auto;opacity:1}}
+.closing{position:relative;isolation:isolate;overflow:hidden}.closing:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 50% 90% at var(--spot-x,78%) var(--spot-y,20%),#426a493f,transparent 75%)}
+.signature{display:flex;align-items:center;gap:6px;margin:22px 0 0;color:#aebdad;font-size:12px}.signature strong{font-weight:600;color:#e5eddf}.heart{display:inline-block;color:#efa69c;animation:heart-beat .65s .2s 2 ease-in-out}.signature:hover .heart{animation:heart-beat .65s 2 ease-in-out}@keyframes heart-beat{50%{transform:scale(1.24)}}
+@media(max-width:900px){.navlinks{gap:2px}.navlinks a{padding:8px}.journey{top:86px}}
+@media(max-width:740px){html{scroll-padding-top:116px}.site-header .nav{height:auto;min-height:100px;display:grid;grid-template-columns:1fr auto;gap:5px 10px;padding:10px 0 7px}.site-header .navlinks{display:flex;grid-column:1/-1;grid-row:2;justify-content:space-between;gap:2px;overflow:auto;scrollbar-width:none}.site-header .navlinks a{white-space:nowrap;font-size:10px;padding:7px 9px}.site-header .nav>.cta{grid-column:2;grid-row:1}.journey{top:111px;padding:12px 7px;margin-bottom:24px}.journey-stage{font-size:10px;line-height:1.2}.journey-stage span{width:25px;height:25px;margin-bottom:6px}.journey-track{margin-top:10px}.hero-shell:after{animation:none}.benefit{margin:0;padding:0}}
+@media(prefers-reduced-motion:reduce){.cta{translate:none!important}.benefit,.proof-card,.compare-card{transform:none!important}.typing i{animation:none!important}.faq details::details-content{transition:none!important}.journey-track i{transition:none}.hero-shell:after{animation:none!important}.heart{animation:none!important}}
+
 </style>
 </head>
 <body>
@@ -53,12 +94,12 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
   <button type="button" class="intro-skip" id="intro-skip" tabindex="-1">Skip intro</button>
 </div>
 <div class="scroll-meter" id="scroll-meter" aria-hidden="true"></div>
-<main><div class="hero-shell" id="top">
-<header class="wrap nav"><a class="brand" href="#top" aria-label="PUNAR home"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#8da970">.</span></span></a><nav class="navlinks" aria-label="Main navigation"><a href="#how">How it works</a><a href="#experience">Experience</a><a href="#evidence">Evidence</a><a href="#faq">FAQ</a></nav><a class="cta" href="/ops">Sign in <span>↗</span></a></header>
+<div id="top"></div><header class="site-header" id="site-header"><div class="wrap nav"><a class="brand" href="#top" aria-label="PUNAR home"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#8da970">.</span></span></a><nav class="navlinks" aria-label="Main navigation"><a href="#how">How it works</a><a href="#experience">Experience</a><a href="#evidence">Evidence</a><a href="#faq">FAQ</a></nav><a class="cta" href="/ops">Sign in <span>↗</span></a></div></header>
+<main><div class="hero-shell">
 <section class="hero wrap" aria-labelledby="hero-title"><div>
 <h1 id="hero-title">Every delivery deserves <span class="underline">another</span> chance.</h1>
 <p>Turn failed cash-on-delivery attempts into confirmed resolutions, in the customer’s language. One conversation. One safe carrier update.</p>
-<div class="hero-actions"><a class="cta" href="/login?demo=1">Try live demo <span>↗</span></a><div class="see">Try the experience<span>↪</span></div></div>
+<div class="hero-actions"><a class="cta" href="/login?demo=1">Try live demo <span>↗</span></a><a class="see" href="#demo">Try the experience<span>↪</span></a></div>
 </div>
 <div class="preview" id="demo" aria-label="Interactive delivery recovery demonstration"><div class="preview-top"><span class="dots"><i></i><i></i><i></i></span><strong>DELIVERY RECOVERY</strong><span>Preview</span></div><div class="demo">
 <div class="demo-head"><span class="punar-logo" aria-hidden="true"></span><div><b>PUNAR Support</b><small>Interactive demo · simulated</small></div><select id="demo-lang" aria-label="Demo language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="ta">தமிழ்</option></select></div>
@@ -67,6 +108,7 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 <section class="benefits wrap" aria-label="Why PUNAR"><article class="benefit"><div class="symbol">✓</div><h3>Speak their language</h3><p>English, Hindi, Hinglish and Tamil, with guided quick replies and free-text support.</p></article><article class="benefit"><div class="symbol">✓</div><h3>Resolve with clarity</h3><p>Collect a new slot, corrected address, landmark or payment preference.</p></article><article class="benefit"><div class="symbol">✓</div><h3>Write back safely</h3><p>Confirm first, then update the carrier with a stable idempotency key.</p></article><article class="benefit"><div class="symbol">✓</div><h3>Keep humans in control</h3><p>See every conversation, intervene when needed, and verify carrier outcomes.</p></article></section>
 </div>
 <section class="dark" id="how"><div class="wrap"><div class="sectionintro reveal"><h2>How it works</h2><p>From a missed delivery to a confirmed carrier action. An auditable workflow, built around the customer.</p></div>
+<div class="journey" aria-label="Delivery recovery journey"><div class="journey-stages"><div class="journey-stage current"><span aria-hidden="true">1</span>Failed delivery</div><div class="journey-stage"><span aria-hidden="true">2</span>Conversation</div><div class="journey-stage"><span aria-hidden="true">3</span>Confirmation</div><div class="journey-stage"><span aria-hidden="true">4</span>Recovery</div></div><div class="journey-track" aria-hidden="true"><i></i></div></div>
 <div class="timeline" id="timeline"><div class="progress" id="progress"></div>
 <article class="step"><span class="counter">1</span><div class="step-art"><span class="art-icon">▤</span><span class="art-line"></span><span class="art-line short"></span><span class="art-label">Incoming NDR</span></div><div><h3>Receive a failed delivery</h3><h4>Start with the transport system.</h4><p>The agent polls paginated NDR events from the dedicated sandbox tenant, deduplicates them and opens a conversation based on the failure reason.</p></div></article>
 <article class="step"><span class="counter">2</span><div class="step-art"><span class="art-icon">अ</span><span class="art-line"></span><span class="art-label">Language choice</span></div><div><h3>Reach the customer</h3><h4>Use the language they prefer.</h4><p>Start in the stored language, detect supported language signals in free text or let customers select manually. A single reminder helps with stalled conversations.</p></div></article>
@@ -75,7 +117,7 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 <article class="step"><span class="counter">5</span><div class="step-art"><span class="art-icon">▥</span><span class="art-line"></span><span class="art-line short"></span><span class="art-label">Ops visibility</span></div><div><h3>Close the recovery loop</h3><h4>Measure what really happened.</h4><p>Operations can take over, inspect the complete timeline and check actual carrier outcomes. Rescheduling is not counted as delivery.</p></div></article>
 </div></div></section>
 <section class="light-section" id="experience"><div class="wrap"><div class="sectionintro reveal"><h2>More than a reminder.<br> A recovery workflow.</h2><p>Compare manual NDR operations with PUNAR’s guided, carrier-connected pilot.</p></div><div class="comparison"><div class="tabs" role="tablist" aria-label="Compare workflows"><button id="with-tab" role="tab" aria-controls="compare-panel" aria-selected="true">With PUNAR</button><button id="without-tab" role="tab" aria-controls="compare-panel" aria-selected="false">Manual workflow</button></div><div class="compare-content" id="compare-panel" role="tabpanel" aria-labelledby="with-tab"></div></div></div></section>
-<section class="evidence gradient" id="evidence"><div class="wrap"><div class="sectionintro reveal"><h2>Built to be tested.</h2><p>Real integration, transparent evidence, and clear boundaries.</p></div><div class="metrics-grid"><article class="proof-card"><strong>2,000</strong><p>NDR events in the supplied pilot dataset</p></article><article class="proof-card"><strong>300/300</strong><p>Supplied scenario replay outcomes matched</p></article><article class="proof-card"><strong>4</strong><p>Supported customer languages</p></article></div><p class="caption">The conversation replay uses a simulated carrier and supplied examples; it is not a hidden-test or production rescue rate. Live TMS verification uses dedicated sandbox shipments.</p><div style="margin-top:25px"><a class="cta outline" href="https://github.com/SoumyaMishra-7/PUNAR/blob/main/docs/testing.md" target="_blank" rel="noopener noreferrer">Read test evidence ↗</a></div></div></section>
+<section class="evidence gradient" id="evidence"><div class="wrap"><div class="sectionintro reveal"><h2>Built to be tested.</h2><p>Real integration, transparent evidence, and clear boundaries.</p></div><div class="metrics-grid"><article class="proof-card"><strong data-count="2000">2,000</strong><p>NDR events in the supplied pilot dataset</p></article><article class="proof-card"><strong data-count="300" data-suffix="/300">300/300</strong><p>Supplied scenario replay outcomes matched</p></article><article class="proof-card"><strong data-count="4">4</strong><p>Supported customer languages</p></article></div><p class="caption">The conversation replay uses a simulated carrier and supplied examples; it is not a hidden-test or production rescue rate. Live TMS verification uses dedicated sandbox shipments.</p><div style="margin-top:25px"><a class="cta outline" href="https://github.com/SoumyaMishra-7/PUNAR/blob/main/docs/testing.md" target="_blank" rel="noopener noreferrer">Read test evidence ↗</a></div></div></section>
 <section class="light-section" id="faq"><div class="wrap"><div class="sectionintro reveal"><h2>Frequently asked<br>questions.</h2></div><div class="faq">
 <details><summary>What is an NDR?</summary><p>A non-delivery report is created when a shipment could not be delivered. PUNAR helps resolve the reason before it becomes an unnecessary return.</p></details>
 <details><summary>Does PUNAR send real WhatsApp messages?</summary><p>The pilot uses a WhatsApp-style web chat, not an onboarded production WhatsApp channel.</p></details>
@@ -84,7 +126,7 @@ body{font-family:var(--brand-font);color:var(--brand-ink);background:var(--ivory
 <details><summary>How are payment and customer privacy handled?</summary><p>The pilot requests carrier-managed prepaid initiation without collecting card details, passwords or OTPs. Sensitive data is excluded from model prompts.</p></details>
 <details><summary>Is this a production rollout?</summary><p>No. This is a sandbox pilot with test hooks, automated tests, a guarded multilingual agent and an operations console. Production consent, authentication and availability requirements would need additional work.</p></details>
 </div></div></section>
-<section class="closing"><div class="wrap"><div class="closing-top"><div><h2>Give the next delivery a second chance.</h2><p>Open the operations console to create a sandbox case, test a customer conversation and see the carrier timeline.</p></div><a class="cta light" href="/ops">Open ops console ↗</a></div><footer class="footer-row"><a class="brand" href="#top"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#8da970">.</span></span></a><span>Delivery recovery · Dellivery sandbox pilot</span><a href="https://github.com/SoumyaMishra-7/PUNAR" target="_blank" rel="noopener noreferrer">View source ↗</a><a href="#top">Back to top ↑</a></footer></div></section>
+<section class="closing"><div class="wrap"><div class="closing-top"><div><h2>Give the next delivery a second chance.</h2><p>Open the operations console to create a sandbox case, test a customer conversation and see the carrier timeline.</p></div><a class="cta light" href="/ops">Open ops console <span>↗</span></a></div><footer class="footer-row"><a class="brand" href="#top"><span class="punar-logo" aria-hidden="true"></span><span class="punar-wordmark">punar<span style="color:#8da970">.</span></span></a><span>Delivery recovery · Dellivery sandbox pilot</span><a href="https://github.com/SoumyaMishra-7/PUNAR" target="_blank" rel="noopener noreferrer">View source ↗</a><a href="#top">Back to top ↑</a></footer><p class="signature">Made with <span class="heart" aria-label="love">♥</span> by <strong>Soumya</strong></p></div></section>
 </main>
 <script>
  'use strict';
@@ -109,24 +151,51 @@ hinglish:{intro:'Aapki delivery miss ho gayi. Dobara kab bhejein?',pick:['Kal su
 ta:{intro:'உங்கள் விநியோகம் தவறிவிட்டது. எப்போது மீண்டும் அனுப்பலாம்?',pick:['நாளை காலை','நாளை மாலை','உதவிக் குழுவிடம் பேசு'],review:'விநியோக நேரத்தை உறுதிப்படுத்தவும்:',yes:'உறுதி செய்',change:'மாற்று',done:'டெமோ: நேரம் உறுதியானது. உண்மையான கோரிக்கை விநியோக நிறுவனத்திற்கு அனுப்பப்படும்.',support:'டெமோ: உதவிக் குழுவிற்கு அனுப்பப்பட்டது.'}
 };
 const $=id=>document.getElementById(id),lang=$('demo-lang'),log=$('demo-chat'),controls=$('demo-controls');
-function bubble(text,sent=false){const el=document.createElement('div');el.className='speech'+(sent?' sent':'');el.textContent=text;log.append(el)}
+let demoState='pick',selected=-1,demoTimer=0,demoVersion=0;
+const demoBox=log.closest('.demo');
+function bubble(text,sent=false,success=false){const el=document.createElement('div');el.className='speech'+(sent?' sent':'')+(success?' success':'');if(success){const mark=document.createElement('span');mark.className='success-mark';mark.setAttribute('aria-hidden','true');mark.textContent='✓';el.append(mark)}el.append(document.createTextNode(text));log.append(el)}
 function options(items){controls.replaceChildren(...items.map(([title,fn])=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.addEventListener('click',fn);return b}))}
-function reset(){const c=copy[lang.value];log.replaceChildren();bubble(c.intro);options(c.pick.map((p,i)=>[p,()=>{bubble(p,true);if(i===2){bubble(c.support);options([])}else{bubble(c.review+' '+p);options([[c.yes,()=>{bubble(c.yes,true);bubble(c.done);options([])}],[c.change,reset]])}}]))}
-lang.addEventListener('change',reset);$('demo-reset').addEventListener('click',reset);reset();
+function cancelDemo(){clearTimeout(demoTimer);demoVersion++;log.querySelector('.typing')?.remove();log.setAttribute('aria-busy','false')}
+function renderDemo(){
+  cancelDemo();const c=copy[lang.value];log.replaceChildren();bubble(c.intro);
+  if(selected>=0)bubble(c.pick[selected],true);
+  if(demoState==='review'||demoState==='done')bubble(c.review+' '+c.pick[selected]);
+  if(demoState==='done'){bubble(c.yes,true);bubble(c.done,false,true)}
+  if(demoState==='support')bubble(c.support);
+  renderOptions();
+}
+function renderOptions(){const c=copy[lang.value];if(demoState==='pick')options(c.pick.map((p,i)=>[p,()=>{selected=i;bubble(p,true);reply(i===2?'support':'review')}]));
+else if(demoState==='review')options([[c.yes,()=>{bubble(c.yes,true);reply('done')}],[c.change,reset]]);else options([])}
+function reply(next){
+  cancelDemo();options([]);demoState=next;const c=copy[lang.value],version=demoVersion;
+  const finish=()=>{if(version!==demoVersion)return;log.querySelector('.typing')?.remove();log.setAttribute('aria-busy','false');bubble(next==='review'?c.review+' '+c.pick[selected]:next==='done'?c.done:c.support,false,next==='done');renderOptions()};
+  if(motionPreference.matches){finish();return}
+  const dots=document.createElement('div');dots.className='speech typing';dots.setAttribute('aria-hidden','true');for(let i=0;i<3;i++)dots.append(document.createElement('i'));log.append(dots);log.setAttribute('aria-busy','true');demoTimer=setTimeout(finish,480);
+}
+function reset(){demoState='pick';selected=-1;renderDemo()}
+lang.addEventListener('change',()=>{demoBox.classList.remove('lang-switch');renderDemo();if(!motionPreference.matches){void demoBox.offsetWidth;demoBox.classList.add('lang-switch')}});
+$('demo-reset').addEventListener('click',reset);motionPreference.addEventListener?.('change',renderDemo);reset();
 const comparison={with:[['↻','Guided resolution','Multilingual quick replies and validated choices.'],['✓','Controlled carrier updates','Explicit confirmation and stable write IDs.'],['▤','Visible outcomes','Conversation history, escalation and carrier read-back.']],without:[['…','Repeated manual follow-ups','Operators call customers and track pending replies.'],['↗','Manual system entry','Delivery preferences must be transcribed into the TMS.'],['▤','Fragmented visibility','The team reconciles call notes and carrier status.']]};
 function compare(mode,animate=false){$('with-tab').setAttribute('aria-selected',String(mode==='with'));$('without-tab').setAttribute('aria-selected',String(mode==='without'));const pane=$('compare-panel');pane.setAttribute('aria-labelledby',mode+'-tab');pane.classList.toggle('manual',mode==='without');pane.classList.remove('switching');pane.replaceChildren(...comparison[mode].map((row,i)=>{const card=document.createElement('article');card.className='compare-card';card.style.setProperty('--card-index',i);['span','h3','p'].forEach((tag,i)=>{const el=document.createElement(tag);el.textContent=row[i];card.append(el)});return card}));if(animate)pane.classList.add('switching')}
 $('with-tab').onclick=()=>compare('with',true);$('without-tab').onclick=()=>compare('without',true);compare('with');
 const steps=[...document.querySelectorAll('.step')],timeline=$('timeline'),progress=$('progress'),meter=$('scroll-meter');
 const ambient=[...document.querySelectorAll('.hero-shell,.evidence')];
+const journey=$('timeline').previousElementSibling,journeyStages=[...journey.querySelectorAll('.journey-stage')],navLinks=[...document.querySelectorAll('.navlinks a')],navSections=navLinks.map(a=>document.querySelector(a.getAttribute('href')));
 let pending=false,activeStep=-1;
 function onScroll(){
   const viewport=window.innerHeight,middle=viewport*.55,rect=timeline.getBoundingClientRect();
   const reduced=motionPreference.matches;
   const ratio=Math.max(0,Math.min(1,(middle-rect.top)/Math.max(1,rect.height)));
   progress.style.transform='scaleY('+ratio+')';
+  journey.style.setProperty('--journey-progress',reduced?'1':String(ratio));
+  $('site-header').classList.toggle('scrolled',window.scrollY>12);
+  const headerBottom=$('site-header').getBoundingClientRect().bottom;
+  let navIndex=-1;navSections.forEach((el,i)=>{if(el.getBoundingClientRect().top<=headerBottom+80)navIndex=i});
+  navLinks.forEach((a,i)=>{if(i===navIndex)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
   let closest=0,min=Infinity;
   steps.forEach((el,i)=>{const r=el.getBoundingClientRect(),d=Math.abs(r.top+r.height/2-middle);if(d<min){min=d;closest=i}});
   if(activeStep!==closest){steps.forEach((el,i)=>{el.classList.toggle('active',i===closest);el.classList.toggle('passed',i<closest)});activeStep=closest}
+  const stage=[0,1,1,2,3][closest];journeyStages.forEach((el,i)=>{el.classList.toggle('current',i===stage);el.classList.toggle('complete',i<stage);if(i===stage)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current')});
   if(!reduced){
     const range=document.documentElement.scrollHeight-viewport;
     meter.style.transform='scaleX('+(range>0?Math.max(0,Math.min(1,window.scrollY/range)):0)+')';
@@ -163,5 +232,27 @@ function setupMotion(){
 document.addEventListener('focusin',event=>{const el=event.target.closest('.scroll-reveal.is-pending');if(el){el.classList.remove('is-pending');revealObserver?.unobserve(el)}});
 motionPreference.addEventListener?.('change',setupMotion);
 setupMotion();
+const countNodes=[...document.querySelectorAll('[data-count]')];
+function countUp(el){
+  if(el.dataset.counted)return;el.dataset.counted='true';
+  const value=Number(el.dataset.count),suffix=el.dataset.suffix||'',full=value.toLocaleString('en-IN')+suffix;
+  if(motionPreference.matches){el.textContent=full;return}
+  // Keep the accessible label stable while the visual value animates.
+  el.setAttribute('aria-label',full);const started=performance.now();
+  function tick(now){const t=Math.min(1,(now-started)/850);el.textContent=Math.round(value*(1-Math.pow(1-t,3))).toLocaleString('en-IN')+suffix;if(t<1&&!motionPreference.matches)requestAnimationFrame(tick);else el.textContent=full}
+  requestAnimationFrame(tick);
+}
+if('IntersectionObserver'in window&&!motionPreference.matches){const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){countUp(entry.target);observer.unobserve(entry.target)}}),{threshold:.35});countNodes.forEach(el=>observer.observe(el))}else countNodes.forEach(countUp);
+const finePointer=matchMedia('(hover:hover) and (pointer:fine)');
+function bindSpotlight(el,kind){
+  let frame=0,point=null;
+  el.addEventListener('pointermove',e=>{if(motionPreference.matches||!finePointer.matches||e.pointerType==='touch')return;point=[e.clientX,e.clientY];if(frame)return;frame=requestAnimationFrame(()=>{frame=0;if(!point)return;const r=el.getBoundingClientRect(),x=Math.max(0,Math.min(1,(point[0]-r.left)/r.width)),y=Math.max(0,Math.min(1,(point[1]-r.top)/r.height));if(kind==='cta'){el.style.setProperty('--mag-x',((x-.5)*7)+'px');el.style.setProperty('--mag-y',((y-.5)*5)+'px')}else if(kind==='closing'){el.style.setProperty('--spot-x',x*100+'%');el.style.setProperty('--spot-y',y*100+'%')}else{el.style.setProperty('--glow-x',x*100+'%');el.style.setProperty('--glow-y',y*100+'%');el.style.setProperty('--tilt-x',((.5-y)*4)+'deg');el.style.setProperty('--tilt-y',((x-.5)*4)+'deg')}})});
+  el.addEventListener('pointerleave',()=>{point=null;cancelAnimationFrame(frame);frame=0;['--mag-x','--mag-y','--tilt-x','--tilt-y','--glow-x','--glow-y','--spot-x','--spot-y'].forEach(p=>el.style.removeProperty(p))});
+}
+document.querySelectorAll('.benefit,.proof-card').forEach(el=>bindSpotlight(el,'card'));
+document.querySelectorAll('.cta').forEach(el=>bindSpotlight(el,'cta'));bindSpotlight(document.querySelector('.closing'),'closing');
+// Comparison cards are rebuilt on each tab switch; delegate setup through their existing render function.
+const compareObserver=new MutationObserver(()=>document.querySelectorAll('.compare-card:not([data-spotlight])').forEach(el=>{el.dataset.spotlight='true';bindSpotlight(el,'card')}));
+compareObserver.observe($('compare-panel'),{childList:true});document.querySelectorAll('.compare-card').forEach(el=>{el.dataset.spotlight='true';bindSpotlight(el,'card')});
 </script>
 </body></html>
