@@ -4,7 +4,7 @@
 
 PUNAR turns failed cash-on-delivery attempts into customer conversations, validates explicit customer decisions, and writes the outcome back to the existing carrier TMS. Operations can monitor cases, take over a conversation, and verify actual delivery status.
 
-[Public frontend](https://punar-delivery-recovery-8erg.onrender.com/) · [Try without login](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1) · [Operations console](https://punar-delivery-recovery-8erg.onrender.com/ops) · [Submission guide](docs/submission.md)
+[Public frontend (Vercel)](https://punar-nine.vercel.app/) · [Try without login](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1) · [Operations console](https://punar-delivery-recovery-8erg.onrender.com/ops) · [Submission guide](docs/submission.md)
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
@@ -15,14 +15,15 @@ PUNAR turns failed cash-on-delivery attempts into customer conversations, valida
 
 | Entry point | URL | Access |
 | --- | --- | --- |
-| **Public frontend / homepage** | [Open PUNAR](https://punar-delivery-recovery-8erg.onrender.com/) | Public; animated delivery journey and simulated multilingual chat |
+| **Public frontend / homepage (Vercel)** | [Open PUNAR](https://punar-nine.vercel.app/) | Public; animated delivery journey and simulated multilingual chat |
+| Render homepage fallback | [Open original homepage](https://punar-delivery-recovery-8erg.onrender.com/) | Public |
 | **Interactive operations demo** | [Launch guest workspace](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1) | No signup, password or operations API token required |
 | Pilot operations console | [Open console](https://punar-delivery-recovery-8erg.onrender.com/ops) | Firebase-authenticated pilot owner or authorized team member |
 | API documentation | [OpenAPI / Swagger](https://punar-delivery-recovery-8erg.onrender.com/docs) | Public schema |
 | Health check | [Health endpoint](https://punar-delivery-recovery-8erg.onrender.com/health) | Public |
 | Evaluator base URL | `https://punar-delivery-recovery-8erg.onrender.com` | Evaluator supplies its own sandbox API key to the start hook |
 
-The frontend and FastAPI backend are deployed together on Render. The public guest workspace is isolated from the dedicated pilot tenant: a visitor can exercise simulated cases without accessing private customer data or triggering authentic carrier writes. The homepage preview is also simulated. **Real TMS assessment uses the evaluator hooks below or an authorized pilot session.** Never share the owner credentials, carrier keys or model keys.
+Vercel serves the public homepage from this repository. Render continues to host FastAPI, PostgreSQL-backed operations, authentication, customer chat and evaluator endpoints. The Vercel homepage links to Render for operational workflows to preserve secure same-origin sessions. The public guest workspace is isolated from the dedicated pilot tenant: a visitor can exercise simulated cases without accessing private customer data or triggering authentic carrier writes. The homepage preview is also simulated. **Real TMS assessment uses the evaluator hooks below or an authorized pilot session.** Never share the owner credentials, carrier keys or model keys.
 
 ### Three-minute walkthrough
 
@@ -212,7 +213,9 @@ The supplied examples informed implementation — they are not independent test 
 
 ## Deploy
 
-[Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates encryption and operations secrets. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
+**Public frontend (Vercel):** import this GitHub repository, keep the root directory at the repository root, and use the versioned `vercel.json` configuration (Other framework, `node scripts/build_vercel.mjs`, output `dist-vercel`). Production is linked to `main`. No backend secrets or database credentials are required on Vercel; the build copies only the public homepage and branding assets. The existing Render service remains the evaluator base URL and hosts the authenticated application.
+
+**Backend (Render):** [Open the Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/SoumyaMishra-7/PUNAR). It defines a free web service and free PostgreSQL in Singapore; Render generates encryption and operations secrets. Supply a dedicated TMS sandbox key and optionally Gemini credentials through the Render Environment page. The database provides persistent conversation state across service restarts. Render free web service may sleep; free Postgres expires after 30 days. Health monitoring can report availability but is not an uptime SLA. See the [runbook](docs/runbook.md).
 
 ## Operator evidence
 
@@ -241,7 +244,8 @@ punar/
 scripts/       Offline evaluation and opt-in live sandbox smoke test
 tests/         Unit, HTTP contract, failure, privacy and database tests
 docs/          Discovery, architecture, test evidence and demo runbook
-render.yaml    Reproducible free-tier deployment blueprint
+render.yaml    Reproducible free-tier backend deployment blueprint
+vercel.json    Public frontend build and redirect configuration
 ```
 
 ## Final submission checklist
