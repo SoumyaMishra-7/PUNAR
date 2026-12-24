@@ -11,7 +11,7 @@ python -m scripts.smoke_tms
 
 ## Recorded pilot replay (23 December 2026)
 
-62 tests run locally: 61 passed, one PostgreSQL test skipped locally (disposable PostgreSQL 16 is configured in CI).
+Historical run: 62 tests, 61 passed and one PostgreSQL test skipped locally. Latest recorded local run (24 December 2026): **69 tests, 68 passed, one PostgreSQL integration skipped**; the CI workflow includes a disposable PostgreSQL 16 service. GitHub Actions passed for the homepage release (`91def42`).
 Both intent matching and deterministic full-flow replay matched all 300 supplied examples.
 
 | Language | Passing / total |
@@ -49,3 +49,6 @@ New regression tests cover manual language lock, auto detection, ambiguous signa
 
 ## Final operational hardening
 Regression coverage: tenant-scoped background read-back, cooldown on failed reads, terminal-only verified-rescue denominator, customer reply rate, p95 resolution, compact queue access and preservation of selected history. No read-back performs a carrier mutation.
+
+## Homepage and submission UI (24 December 2026)
+The public homepage includes a multilingual simulated chat, sticky navigation, animated delivery journey, evidence counters and FAQ. Desktop smoke checks verified English-to-Tamil language switching while preserving the proposed slot, confirmation, reset, active navigation, count-up values and FAQ expansion. Mobile visual testing remains pending; one Tamil message showed a font-rendering issue in the desktop test browser. No real TMS action is performed by the homepage demo.
