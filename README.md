@@ -75,7 +75,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 export DATA_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-export OPS_TOKEN=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+export ALLOW_LEGACY_OPS_TOKEN=false
 export EVAL_ENABLED=true
 # Set TMS_API_KEY securely using your sandbox key.
 uvicorn punar.main:app --host 127.0.0.1 --port 8000 --no-access-log
@@ -83,14 +83,16 @@ uvicorn punar.main:app --host 127.0.0.1 --port 8000 --no-access-log
 
 Windows PowerShell: activate with `.venv\Scripts\Activate.ps1`; set environment variables with `$env:NAME = "value"`. Save the generated DATA_KEY securely so you do not lose access to encrypted conversations after a restart. Use `.env.example` as a variable reference; this app reads process environment variables, not .env automatically.
 
-Open <http://localhost:8000/ops> for the console and enter OPS_TOKEN. Create a sandbox case or select an ingested shipment and open its chat link. API documentation: <http://localhost:8000/docs>. Health: <http://localhost:8000/health>.
+Open <http://localhost:8000/login> to sign in or try a private guest simulation. HTTPS is required for deployed session cookies. An authenticated pilot owner can create real sandbox cases and generate expiring customer links. API documentation: <http://localhost:8000/docs>. Health: <http://localhost:8000/health>.
 
 ### Environment variables
 
 | Variable | Purpose |
 | --- | --- |
 | `TMS_API_KEY` | Dedicated sandbox tenant; enables polling and operator sandbox case creation |
-| `OPS_TOKEN` | Protects operations endpoints; never expose publicly |
+| `FIREBASE_WEB_API_KEY`, `FIREBASE_PROJECT_ID` | Server-side Firebase email/password REST provider; set in Render, never embed in HTML |
+| `PUNAR_OWNER_EMAIL` | Verified Firebase email allowed to administer the existing pilot tenant |
+| `ALLOW_LEGACY_OPS_TOKEN` | Off by default; local legacy test automation only |
 | `DATA_KEY` | Stable encryption key; required for durable state |
 | `DATABASE_URL` | PostgreSQL connection; otherwise use local SQLite |
 | `EVAL_ENABLED` | Enable exact assessment endpoints; disable outside assessment |
@@ -191,7 +193,18 @@ render.yaml    Reproducible free-tier deployment blueprint
 
 - The health endpoint reports a synthetic provider readiness probe; actual voice requires separate credentials, consent and verification. The web chat is the pilot channel, not an actual WhatsApp integration.
 - Shipment recovery is a carrier-confirmed action, not proof of successful delivery. Verified rescue uses observed delivered status among recovery candidates, not causal RTO reduction. Cost metric includes only configured/model-tracked costs.
-- Deployment uses a single worker and a privileged pilot ops token; production needs full identity, tenant RBAC, consent management, retention controls, durable queues, distributed rate limits, and monitored SLOs. No refunds, discounts, real payment handling or unconsented outbound calls.
+- Deployment uses a single worker, Firebase-backed identity when configured, scoped RBAC and short-lived customer capabilities. Production needs upstream session revocation, enterprise MFA/SSO, consent management, durable queues, distributed rate limits, and monitored SLOs. No refunds, discounts, real payment handling or unconsented outbound calls.
 - A customer chat URL is a high-entropy capability. Treat it as confidential; a production implementation should verify recipient identity.
 
 Built for a five-day forward-deployed engineering placement: discovery → integration → customer resolution → reliable carrier write-back → operations feedback.
+
+### Secure workspace and judge demonstration
+
+- [Try live demo](https://punar-delivery-recovery-8erg.onrender.com/login?demo=1): one-hour private guest session with three synthetic cases; no provider calls or real carrier writes. Simulated results are **not** live TMS evidence.
+- [Sign in](https://punar-delivery-recovery-8erg.onrender.com/login): Firebase email/password, verified email, password recovery. Real pilot access requires the configured verified owner email or an email-bound admin invitation. Newly registered organizations use isolated simulation; their data is never mixed with the pilot tenant.
+- Server issues a random, hashed-at-rest Secure / HttpOnly / SameSite=Strict session cookie. The browser never receives Firebase ID/refresh tokens, TMS credentials, LLM keys, database credentials or the legacy operations token.
+- Customer links expire after one hour. The signed capability is in a URL fragment (not sent in HTTP paths), then supplied as a header. Operators generate links from a case in their own workspace only.
+- Admin invitations expire after 24 hours, are single-use, and bind to a verified email. Removing an operator revokes their local sessions. Accounts require Firebase configuration; guest/demo works independently.
+- Evaluation hooks retain the exact documented JSON contract. Message calls require a conversation created through the evaluation start hook; evaluator tenants must be separate from the dedicated pilot. API validation errors do not reflect submitted credentials or message content.
+
+See [security setup](docs/security.md) for configuration and limitations.

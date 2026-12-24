@@ -177,7 +177,8 @@ class FlowFailures(unittest.TestCase):
 
     def test_human_takeover_disables_agent(self):
         self.propose()
-        main.takeover(self.c["id"])
+        with patch.dict(os.environ, {"TMS_API_KEY": "tenant-key"}):
+            main.takeover(self.c["id"], {"workspace": "pilot", "role": "admin", "uid": "test"})
         with patch("punar.main.with_tms") as t:
             self.assertEqual(main.handle(self.c["id"], "Yes")["messages"], [])
             t.assert_not_called()

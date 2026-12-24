@@ -40,7 +40,9 @@ class QuickReplies(unittest.TestCase):
         awb = uuid.uuid4().hex
         event = {"awb": awb, "reason_code": reason, "address": {"city": "Kanpur"},
                  "customer": {"preferred_language": lang}}
-        return main.start(event, "test")["id"]
+        cid = main.start(event, "test")["id"]
+        self.client.headers["X-Chat-Token"] = main.chat_token(cid)
+        return cid
 
     def controls(self, cid):
         return self.client.get(f"/api/chat/{cid}").json()["controls"]
@@ -198,6 +200,8 @@ class QuickReplies(unittest.TestCase):
 
     def test_eval_response_still_exact(self):
         cid = self.start()
+        with main.db() as con:
+            con.execute("INSERT INTO eval_grants VALUES (?)", (cid,))
         r = self.client.post(f"/api/eval/conversations/{cid}/messages", json={"text":"24/12/26 in evening"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(set(r.json()), {"messages"})

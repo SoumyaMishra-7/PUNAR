@@ -1,15 +1,17 @@
-import os, re, json, uuid, hashlib, sqlite3, threading, time, base64, logging
+import os, re, json, uuid, hashlib, sqlite3, threading, time, base64, logging, hmac, secrets
 from datetime import date
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from cryptography.fernet import Fernet
-from fastapi import FastAPI, HTTPException, Header, Depends
+from fastapi import FastAPI, HTTPException, Header, Depends, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 from .policy import brand_policy
 from .metrics import calculate, recovery_candidate, TERMINAL_STATES
-from . import voice
+from . import voice, auth
+from .demo import DemoTMS
 from .tms import TMS, TMSFailure, TMSRejected, stats as tms_stats
 from .agent import extract, explicit_date, detect_language, opening, say, today
 from .quick import choices, LABELS, SLOTS
@@ -34,6 +36,7 @@ def cipher_key():
 
 
 cipher = Fernet(cipher_key())
+CHAT_SIGNING_KEY = secrets.token_bytes(32) if not KEY else hashlib.sha256(("chat-v1:" + KEY).encode()).digest()
 lock = threading.RLock()
 case_locks = [threading.RLock() for _ in range(127)]
 
@@ -85,6 +88,7 @@ def db():
 
 def initialize():
     with db() as con:
+        auth.init(con)
         con.execute(
             "CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, dedupe TEXT UNIQUE, data BLOB NOT NULL)"
         )
@@ -178,7 +182,7 @@ def reply(c, text):
 
 
 def with_tms(key):
-    return TMS(key)
+    return DemoTMS() if key.startswith("demo:") else TMS(key)
 
 
 def optout_fingerprint(event, key):
@@ -419,7 +423,7 @@ def handle(cid, text, operator=False, guided=None):
             return {"messages": []}
         if guided:
             source = "quick_reply"
-        elif action == "reattempt" and explicit_date(text)[0]:
+        elif c["key"].startswith("demo:") or (action == "reattempt" and explicit_date(text)[0]):
             source = "rules"  # never let a model replace explicit or invalid dates
         else:
             try:
@@ -543,6 +547,10 @@ def handle(cid, text, operator=False, guided=None):
 
 def sweep_once():
     for snapshot in all_cases():
+        if snapshot["key"].startswith("demo:guest-") and snapshot["created"] < time.time() - 86400:
+            with db() as con:
+                con.execute("DELETE FROM conversations WHERE id=?", (snapshot["id"],))
+            continue
         active = snapshot["status"] in ("CONTACTED", "AWAITING_CONFIRMATION")
         due = int(
             os.getenv("ESCALATE_SECONDS", "1800")
@@ -716,10 +724,26 @@ async def lifespan(app):
 
 app = FastAPI(title="PUNAR | Delivery Recovery", lifespan=lifespan)
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    return JSONResponse({"detail": "Invalid request fields."}, status_code=422)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith(("/api/", "/chat/", "/ops", "/login")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 
 class Start(BaseModel):
     awb: str
-    tms_api_key: str
+    tms_api_key: str = Field(min_length=1, max_length=1024)
 
 
 class Text(BaseModel):
@@ -731,12 +755,156 @@ def eval_enabled():
         raise HTTPException(404)
 
 
-def ops_auth(x_ops_token: str = Header(default="")):
-    import hmac
-
+def ops_auth(request: Request, x_ops_token: str = Header(default="")):
+    if request.method != "GET":
+        auth.same_origin(request)
+    # Explicit opt-in for local legacy automation; disabled by default on deployment.
     token = os.getenv("OPS_TOKEN", "")
-    if not token or not hmac.compare_digest(token, x_ops_token):
-        raise HTTPException(401, "Ops token required")
+    if os.getenv("ALLOW_LEGACY_OPS_TOKEN") == "true" and token and hmac.compare_digest(token, x_ops_token):
+        return {"uid": "legacy", "workspace": "pilot", "role": "admin"}
+    return auth.session(db, request)
+
+
+def workspace_key(session):
+    if session["workspace"] == "pilot":
+        return os.getenv("TMS_API_KEY", "")
+    return "demo:" + session["workspace"]
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+    invite: str = Field(default="", max_length=128)
+
+
+class EmailInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+def auth_result(request, uid, workspace, role, seconds):
+    response = JSONResponse({"ok": True, "role": role, "workspace": "Pilot operations" if workspace == "pilot" else "Sandbox workspace"})
+    auth.revoke(db, request, response)
+    auth.issue(db, response, uid, workspace, role, seconds)
+    return response
+
+
+@app.get("/api/auth/config")
+def auth_config():
+    return {"firebase_configured": auth.firebase_configured()}
+
+
+@app.post("/api/auth/register")
+def register_account(request: Request, data: Credentials):
+    auth.same_origin(request)
+    auth.rate(request, "register", 8, 3600)
+    if len(data.password) < 12:
+        raise HTTPException(422, "Choose at least 12 characters.")
+    auth.register(data.email.strip(), data.password)
+    return {"ok": True, "message": "Check your email, then sign in."}
+
+
+@app.post("/api/auth/login")
+def login_account(request: Request, data: Credentials):
+    auth.same_origin(request)
+    auth.rate(request, "login", 12)
+    identity = auth.login(data.email.strip(), data.password)
+    workspace, role = auth.member(db, identity, data.invite)
+    return auth_result(request, identity["uid"], workspace, role, auth.SESSION_SECONDS)
+
+
+@app.post("/api/auth/reset")
+def reset_password(request: Request, data: EmailInput):
+    auth.same_origin(request)
+    auth.rate(request, "reset", 5, 3600)
+    try:
+        auth.firebase_call("sendOobCode", {"requestType": "PASSWORD_RESET", "email": data.email.strip()})
+    except HTTPException as e:
+        if e.status_code == 503:
+            raise
+    return {"ok": True, "message": "If your account exists, a reset email will arrive."}
+
+
+@app.post("/api/auth/demo")
+def guest_session(request: Request):
+    auth.same_origin(request)
+    auth.rate(request, "demo", 15, 3600)
+    uid = "guest-" + secrets.token_hex(16)
+    for reason, language in (("CUSTOMER_NOT_REACHABLE", "en"), ("ADDRESS_ISSUE", "hinglish"), ("COD_NOT_READY", "ta")):
+        event = DemoTMS().request("POST", "/v1/sandbox/ndr", {"reason_code": reason, "language": language})
+        start(event, "demo:" + uid)
+    return auth_result(request, uid, uid, "guest", auth.DEMO_SECONDS)
+
+
+@app.get("/api/auth/session")
+def current_session(session=Depends(ops_auth)):
+    return {"workspace": "Dellivery pilot" if session["workspace"] == "pilot" else "Isolated simulation",
+            "role": session["role"], "simulated": session["workspace"] != "pilot"}
+
+
+@app.post("/api/auth/logout")
+def logout_account(request: Request):
+    auth.same_origin(request)
+    response = JSONResponse({"ok": True})
+    auth.revoke(db, request, response)
+    return response
+
+
+@app.post("/api/auth/invite")
+def invite_member(data: EmailInput, request: Request, session=Depends(ops_auth)):
+    if session["role"] != "admin":
+        raise HTTPException(403, "Administrator access required.")
+    auth.rate(request, "invite", 15, 3600)
+    invite = secrets.token_urlsafe(32)
+    with db() as con:
+        con.execute("DELETE FROM workspace_invites WHERE expires <= ?", (int(time.time()),))
+        con.execute("INSERT INTO workspace_invites VALUES (?,?,?,?)", (auth.digest(invite), session["workspace"], data.email.strip().casefold(), int(time.time()) + 86400))
+    return {"invite": invite, "expires_in": 86400}
+
+
+@app.post("/api/auth/team/remove")
+def remove_member(data: EmailInput, session=Depends(ops_auth)):
+    if session["role"] != "admin":
+        raise HTTPException(403, "Administrator access required.")
+    with db() as con:
+        row = con.execute("SELECT uid FROM workspace_members WHERE workspace=? AND email=? AND role='operator'", (session["workspace"], data.email.strip().casefold())).fetchone()
+        if not row:
+            raise HTTPException(404, "Operator not found.")
+        con.execute("DELETE FROM web_sessions WHERE uid=?", (row[0],))
+        con.execute("DELETE FROM workspace_members WHERE uid=?", (row[0],))
+    return {"ok": True}
+
+
+@app.get("/api/auth/team")
+def team_members(session=Depends(ops_auth)):
+    if session["role"] != "admin":
+        raise HTTPException(403, "Administrator access required.")
+    with db() as con:
+        rows = con.execute("SELECT email,role FROM workspace_members WHERE workspace=?", (session["workspace"],)).fetchall()
+    return {"members": [{"email": r[0], "role": r[1]} for r in rows]}
+
+
+def chat_token(cid, lifetime=3600):
+    expires = str(int(time.time()) + lifetime)
+    signature = hmac.new(CHAT_SIGNING_KEY, (cid + ":" + expires).encode(), hashlib.sha256).hexdigest()
+    return expires + "." + signature
+
+
+def customer_auth(cid: str, request: Request, x_chat_token: str = Header(default="")):
+    if request.method != "GET":
+        auth.same_origin(request)
+    if len(x_chat_token) > 120:
+        raise HTTPException(404, "Conversation not found or link expired.")
+    expires, _, signature = x_chat_token.partition(".")
+    if expires.isdigit() and len(expires) <= 12 and int(expires) >= time.time():
+        expected = hmac.new(CHAT_SIGNING_KEY, (cid + ":" + expires).encode(), hashlib.sha256).hexdigest()
+        if hmac.compare_digest(signature, expected):
+            auth.rate(request, "customer", 120)
+            return
+    raise HTTPException(404, "Conversation not found or link expired.")
+
+
+def chat_url(cid):
+    return "/chat/" + cid + "#" + chat_token(cid)
 
 
 @app.get("/health")
@@ -759,6 +927,8 @@ def health():
 def eval_start(data: Start):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", data.awb):
         raise HTTPException(400, "Invalid AWB")
+    if data.tms_api_key.startswith("demo:") or (data.tms_api_key == os.getenv("TMS_API_KEY") and os.getenv("ALLOW_LEGACY_OPS_TOKEN") != "true"):
+        raise HTTPException(403, "Use an independent evaluation tenant.")
     t = with_tms(data.tms_api_key)
     try:
         event = t.ndr(data.awb)
@@ -770,6 +940,8 @@ def eval_start(data: Start):
     if not event:
         raise HTTPException(404, "NDR not found")
     c = start(event, data.tms_api_key, shipment)
+    with db() as con:
+        con.execute("INSERT INTO eval_grants VALUES (?) ON CONFLICT(cid) DO NOTHING", (c["id"],))
     return {
         "conversation_id": c["id"],
         "messages": (
@@ -784,6 +956,10 @@ def eval_start(data: Start):
     "/api/eval/conversations/{cid}/messages", dependencies=[Depends(eval_enabled)]
 )
 def eval_message(cid: str, data: Text):
+    with db() as con:
+        grant = con.execute("SELECT cid FROM eval_grants WHERE cid=?", (cid,)).fetchone()
+    if not grant:
+        raise HTTPException(404, "Conversation not found")
     return handle(cid, data.text[:4000])
 
 
@@ -817,28 +993,36 @@ def public(c, summary=False):
     return result
 
 
-@app.get("/api/ops/cases", dependencies=[Depends(ops_auth)])
-def cases(summary: bool = False, selected: str = ""):
+@app.get("/api/ops/cases")
+def cases(summary: bool = False, selected: str = "", session=Depends(ops_auth)):
     # Keep the original response for API callers; the console requests compact rows.
-    cs = ops_cases()
+    cs = ops_cases(session)
     return {"cases": [public(c, summary=summary and c["id"] != selected) for c in cs], "metrics": calculate(cs)}
 
 
-def ops_cases():
-    key = os.getenv("TMS_API_KEY")
-    return [c for c in all_cases() if not key or c["key"] == key]
+def ops_cases(session):
+    key = workspace_key(session)
+    return [c for c in all_cases() if key and c["key"] == key]
 
 
-def ops_case(cid):
+def ops_case(cid, session):
     c = load(cid)
-    key = os.getenv("TMS_API_KEY")
-    if key and c["key"] != key:
+    key = workspace_key(session)
+    if not key or c["key"] != key:
         raise HTTPException(404, "Conversation not found")
     return c
 
 
-@app.get("/api/ops/diagnostics", dependencies=[Depends(ops_auth)])
-def diagnostics():
+@app.get("/api/ops/{cid}/chat-link")
+def issue_chat_link(cid: str, session=Depends(ops_auth)):
+    ops_case(cid, session)
+    return {"chat_url": chat_url(cid)}
+
+
+@app.get("/api/ops/diagnostics")
+def diagnostics(session=Depends(ops_auth)):
+    if session["workspace"] != "pilot":
+        return {"workers": {"poll": "simulated", "sweep": "active", "carrier": "simulated"}, "tms": {}, "llm_configured": False, "voice_test_configured": False, "llm": {}}
     return {
         "workers": dict(worker_state),
         "tms": tms_stats(),
@@ -848,13 +1032,14 @@ def diagnostics():
     }
 
 
-@app.get("/api/ops/config", dependencies=[Depends(ops_auth)])
-def ops_config():
+@app.get("/api/ops/config")
+def ops_config(session=Depends(ops_auth)):
     return {
-        "sandbox_configured": bool(os.getenv("TMS_API_KEY")),
-        "llm_configured": llm_enabled(),
-        "voice_test_configured": voice.enabled(),
-        "brand_policies": {c["brand"]: brand_policy(c["brand"]) for c in ops_cases()},
+        "sandbox_configured": bool(workspace_key(session)),
+        "simulated": session["workspace"] != "pilot",
+        "llm_configured": session["workspace"] == "pilot" and llm_enabled(),
+        "voice_test_configured": session["workspace"] == "pilot" and voice.enabled(),
+        "brand_policies": {c["brand"]: brand_policy(c["brand"]) for c in ops_cases(session)},
     }
 
 
@@ -870,9 +1055,13 @@ class DemoCase(BaseModel):
     voice_opt_in: bool = False
 
 
-@app.post("/api/ops/demo", dependencies=[Depends(ops_auth)])
-def demo_case(data: DemoCase):
-    key = os.getenv("TMS_API_KEY")
+@app.post("/api/ops/demo")
+def demo_case(data: DemoCase, request: Request, session=Depends(ops_auth)):
+    key = workspace_key(session)
+    if session["workspace"] != "pilot":
+        auth.rate(request, "demo-case", 20, 3600)
+        if len(ops_cases(session)) >= 10:
+            raise HTTPException(429, "Workspace simulation limit reached (10 cases).")
     if not key:
         raise HTTPException(409, "Configure a dedicated sandbox TMS key")
     t = with_tms(key)
@@ -888,34 +1077,34 @@ def demo_case(data: DemoCase):
             str(uuid.uuid4()),
         )
         c = start(event, key)
-        if data.voice_opt_in and voice.enabled():
+        if session["workspace"] == "pilot" and data.voice_opt_in and voice.enabled():
             with case_lock(c):
                 c = load(c["id"])
                 c["voice_opt_in"] = True
                 audit(c, "voice_test_consent")
                 save(c)
-        return {"id": c["id"], "chat_url": "/chat/" + c["id"]}
+        return {"id": c["id"], "chat_url": chat_url(c["id"])}
     except TMSFailure:
         raise HTTPException(502, "Sandbox could not create an NDR")
     finally:
         t.close()
 
 
-@app.post("/api/ops/{cid}/refresh-carrier", dependencies=[Depends(ops_auth)])
-def refresh_carrier(cid: str):
-    c = ops_case(cid)
+@app.post("/api/ops/{cid}/refresh-carrier")
+def refresh_carrier(cid: str, session=Depends(ops_auth)):
+    c = ops_case(cid, session)
     with case_lock(c):
-        c = ops_case(cid)
+        c = ops_case(cid, session)
         try:
             return {"carrier_status": check_carrier(c, "operator")}
         except TMSFailure:
             raise HTTPException(502, "Carrier status unavailable")
 
 
-@app.post("/api/ops/{cid}/takeover", dependencies=[Depends(ops_auth)])
-def takeover(cid: str):
-    with case_lock(ops_case(cid)):
-        c = ops_case(cid)
+@app.post("/api/ops/{cid}/takeover")
+def takeover(cid: str, session=Depends(ops_auth)):
+    with case_lock(ops_case(cid, session)):
+        c = ops_case(cid, session)
         if c["status"] in ("OPTED_OUT", "PENDING_WRITE", "RESOLVED", "CLOSED"):
             raise HTTPException(409, "Case is not available for takeover")
         c["status"] = "HUMAN"
@@ -925,10 +1114,10 @@ def takeover(cid: str):
     return {"status": "HUMAN"}
 
 
-@app.post("/api/ops/{cid}/resume", dependencies=[Depends(ops_auth)])
-def resume(cid: str):
-    with case_lock(ops_case(cid)):
-        c = ops_case(cid)
+@app.post("/api/ops/{cid}/resume")
+def resume(cid: str, session=Depends(ops_auth)):
+    with case_lock(ops_case(cid, session)):
+        c = ops_case(cid, session)
         if c["status"] != "HUMAN" or is_opted_out(c.get("customer_fingerprint", "")):
             raise HTTPException(409, "Cannot resume this case")
         c["status"] = "CONTACTED"
@@ -939,10 +1128,10 @@ def resume(cid: str):
     return {"status": "CONTACTED"}
 
 
-@app.post("/api/ops/{cid}/messages", dependencies=[Depends(ops_auth)])
-def human_message(cid: str, data: Text):
-    with case_lock(ops_case(cid)):
-        c = ops_case(cid)
+@app.post("/api/ops/{cid}/messages")
+def human_message(cid: str, data: Text, session=Depends(ops_auth)):
+    with case_lock(ops_case(cid, session)):
+        c = ops_case(cid, session)
         if c["status"] != "HUMAN" or is_opted_out(c.get("customer_fingerprint", "")):
             raise HTTPException(409, "Takeover required or customer opted out")
         message(c, "human", data.text[:4000])
@@ -954,7 +1143,7 @@ def chat_snapshot(c):
     return {"messages": c["messages"], "status": c["status"], "controls": choices(c, today())}
 
 
-@app.get("/api/chat/{cid}")
+@app.get("/api/chat/{cid}", dependencies=[Depends(customer_auth)])
 def chat(cid: str):
     return JSONResponse(chat_snapshot(load(cid)), headers={"Cache-Control": "no-store"})
 
@@ -964,7 +1153,7 @@ class CustomerLanguage(BaseModel):
     revision: str = Field(max_length=150)
 
 
-@app.post("/api/chat/{cid}/language")
+@app.post("/api/chat/{cid}/language", dependencies=[Depends(customer_auth)])
 def chat_language(cid: str, data: CustomerLanguage):
     with case_lock(load(cid)):
         c = load(cid)
@@ -1004,7 +1193,7 @@ class CustomerChoice(BaseModel):
     city: str = Field(default="", max_length=100)
 
 
-@app.post("/api/chat/{cid}/choices")
+@app.post("/api/chat/{cid}/choices", dependencies=[Depends(customer_auth)])
 def chat_choice(cid: str, data: CustomerChoice):
     with case_lock(load(cid)):
         c = load(cid)
@@ -1037,7 +1226,7 @@ def chat_choice(cid: str, data: CustomerChoice):
         return {**result, "conversation": chat_snapshot(load(cid))}
 
 
-@app.post("/api/chat/{cid}")
+@app.post("/api/chat/{cid}", dependencies=[Depends(customer_auth)])
 def chat_send(cid: str, data: Text):
     with case_lock(load(cid)):
         result = handle(cid, data.text[:4000])
@@ -1059,6 +1248,11 @@ def brand_mark():
 @app.get("/", response_class=HTMLResponse)
 def home():
     return HTMLResponse(Path(__file__).with_name("home.html").read_text(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_ui():
+    return HTMLResponse(Path(__file__).with_name("login.html").read_text(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/ops", response_class=HTMLResponse)

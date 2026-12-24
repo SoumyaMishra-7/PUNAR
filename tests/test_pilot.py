@@ -32,7 +32,7 @@ class PilotTests(unittest.TestCase):
         self.tms.write.return_value = {"status": "REATTEMPT_SCHEDULED"}
         self.env = patch.dict(
             os.environ,
-            {"EVAL_ENABLED": "true", "OPS_TOKEN": "test-ops", "TMS_API_KEY": "tenant"},
+            {"EVAL_ENABLED": "true", "OPS_TOKEN": "test-ops", "ALLOW_LEGACY_OPS_TOKEN": "true", "TMS_API_KEY": "tenant"},
             clear=False,
         )
         self.env.start()
@@ -79,7 +79,8 @@ class PilotTests(unittest.TestCase):
         ops = self.client.get("/ops")
         self.assertEqual(ops.status_code, 200)
         self.assertIn("Delivery recovery", ops.text)
-        self.assertIn("Operations token", ops.text)
+        self.assertIn("Sign out", ops.text)
+        self.assertNotIn("Operations token", ops.text)
         self.assertEqual(self.client.get("/api/ops/cases").status_code, 401)
 
     def test_brand_assets_and_shared_identity(self):

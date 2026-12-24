@@ -9,6 +9,7 @@
 - Before submission: check /health, GitHub Actions, operator access, expiry of free PostgreSQL, and the two evaluator endpoints on a fresh sandbox tenant. Share credentials only via a private approved channel.
 
 ## 3-minute demo
+Public judge access: /login?demo=1 (isolated simulation). Authenticated pilot owner can demonstrate real TMS writes.
 Create an unreachable sandbox case; open the conversation in the target language; choose date and slot; review and confirm; show carrier read-back and timeline. Repeat with an invalid pincode and demonstrate STOP or takeover. Explain why confirmed actions and delivered parcels are separate metrics.
 
 ## Wrong reschedule role-play
@@ -26,7 +27,7 @@ Track first-reply/contact rate, verified reattempt success, RTO among terminal o
 | TMS integration (15) | [Architecture](architecture.md), failure tests | Single-process shared limiter; stable idempotency IDs |
 | Conversation (20) | [Testing](testing.md), four languages, guided controls | 300 supplied examples; hidden set unknown |
 | Write-back (15) | Carrier-confirmed actions, reconciliation and audit timeline | Scheduled does not mean delivered |
-| Ops console (15) | Filters, reply rate, p95, carrier status, human takeover | Sandbox only; ops token required |
+| Ops console (15) | Filters, reply rate, p95, carrier status, human takeover | Sandbox only; Firebase owner session or isolated demo |
 | Safety (10) | Privacy-filtered inference, opt-out, consent and confirmation tests | No refunds, real payment processing or arbitrary outbound calls |
 | Engineering (15) | Public repo, CI, Render, managed PostgreSQL | Free-tier availability and DB expiry require monitoring |
 | Bonus | Pincode check and native scripts; voice adapter | Live outbound call needs user-owned verified Twilio setup |

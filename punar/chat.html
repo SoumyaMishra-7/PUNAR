@@ -25,7 +25,7 @@ form{padding:12px 16px;background:#fffefa;gap:10px}form input{border-color:#cbdb
 <form id="form"><input id="text" placeholder="Type a message…" aria-label="Customer message" maxlength="4000" required><button id="send" disabled>Send</button></form><div class="privacy">Never share OTPs, card numbers or payment passwords here.</div>
 </main><script>
 'use strict';
-const cid=location.pathname.split('/').pop(),$=id=>document.getElementById(id);
+const cid=location.pathname.split('/').pop(),$=id=>document.getElementById(id);const chatToken=location.hash.slice(1);
 let state='',sending=false,loaded=false,signature='',controlSignature='',config=null,mode='',refreshPromise=null,epoch=0;
 const terminal=()=>['OPTED_OUT','RESOLVED','CLOSED'].includes(state);
 const agentActive=()=>['CONTACTED','AWAITING_CONFIRMATION'].includes(state);
@@ -92,7 +92,7 @@ function apply(d){
 function refresh(force=false){
   if(sending&&!force)return Promise.resolve();
   if(refreshPromise)return refreshPromise;
-  const observed=epoch;refreshPromise=(async()=>{try{const r=await fetch('/api/chat/'+encodeURIComponent(cid),{cache:'no-store'});if(!r.ok)throw Error(r.status===404?'Conversation not found':'Connection failed');const d=await r.json();if(observed===epoch)apply(d)}catch(e){if(observed===epoch)$('error').textContent=e.message}finally{refreshPromise=null;controls()}})();
+  const observed=epoch;refreshPromise=(async()=>{try{const r=await fetch('/api/chat/'+encodeURIComponent(cid),{cache:'no-store',headers:{'X-Chat-Token':chatToken}});if(!r.ok)throw Error(r.status===404?'Conversation not found or link expired. Ask support for a new link.':'Connection failed');const d=await r.json();if(observed===epoch)apply(d)}catch(e){if(observed===epoch)$('error').textContent=e.message}finally{refreshPromise=null;controls()}})();
   return refreshPromise
 }
 async function transmit(path,body){
@@ -100,7 +100,7 @@ async function transmit(path,body){
   sending=true;epoch++;$('error').textContent='';controls();
   try{
     if(refreshPromise)await refreshPromise;
-    const r=await fetch('/api/chat/'+encodeURIComponent(cid)+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r=await fetch('/api/chat/'+encodeURIComponent(cid)+path,{method:'POST',headers:{'Content-Type':'application/json','X-Chat-Token':chatToken},body:JSON.stringify(body)});
     if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(typeof j.detail==='string'?j.detail:label('retry'))}
     const result=await r.json();
     if(path!=='/language')$('text').value='';

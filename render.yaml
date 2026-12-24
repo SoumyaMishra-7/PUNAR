@@ -13,8 +13,14 @@ services:
         value: "true"
       - key: DATA_KEY
         generateValue: true
-      - key: OPS_TOKEN
-        generateValue: true
+      - key: ALLOW_LEGACY_OPS_TOKEN
+        value: "false"
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: PUNAR_OWNER_EMAIL
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: punar-pilot-db
